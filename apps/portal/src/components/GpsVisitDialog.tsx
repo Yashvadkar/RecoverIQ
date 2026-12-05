@@ -61,7 +61,7 @@ export function GpsVisitDialog({
               accuracyM: Number(pos.coords.accuracy.toFixed(2)),
             }),
           () => resolve({}),
-          { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 },
+          { enableHighAccuracy: false, timeout: 1500, maximumAge: 60000 },
         )
       })
 

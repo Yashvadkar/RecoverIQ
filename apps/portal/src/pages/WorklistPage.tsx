@@ -35,24 +35,34 @@ export function WorklistPage({
 
   const loadQueue = React.useCallback(async () => {
     if (!staff) return
-    const rows = await casesAdapter.listCases(staff.role, {
-      search: search || undefined,
-      dpdBucket,
-      channel: channelFilter,
-    })
-    setCases(rows)
-    const outbox = await listOfflineVisits(staff.id)
-    setPendingOfflineCount(outbox.length)
+    try {
+      const rows = await casesAdapter.listCases(staff.role, {
+        search: search || undefined,
+        dpdBucket,
+        channel: channelFilter,
+      })
+      setCases(rows)
+      const outbox = await listOfflineVisits(staff.id)
+      setPendingOfflineCount(outbox.length)
+    } catch (err) {
+      setSyncMessage(err instanceof Error ? err.message : "Unable to load worklist")
+    }
   }, [staff, casesAdapter, search, dpdBucket, channelFilter])
 
+  const prevStaffIdRef = React.useRef<string | null>(null)
+
   React.useEffect(() => {
-    setSelectedDetail(null)
+    const curId = staff?.id ?? null
+    if (prevStaffIdRef.current !== curId) {
+      prevStaffIdRef.current = curId
+      setSelectedDetail(null)
+    }
     void loadQueue()
     const unsub = casesAdapter.subscribeCaseChanges(() => {
       void loadQueue()
     })
     return unsub
-  }, [sessionEpoch, loadQueue, casesAdapter])
+  }, [sessionEpoch, staff?.id, loadQueue, casesAdapter])
 
   if (!staff) return null
 
@@ -217,8 +227,13 @@ export function WorklistPage({
           }}
           onRecordCheckIn={async (visitInput) => {
             const res = await fieldAdapter.recordVisitCheckIn(visitInput, staff.id)
-            await loadQueue()
-            if (!res.queued) await openCase(selectedDetail.summary.id)
+            if (res.queued) {
+              const outbox = await listOfflineVisits(staff.id)
+              setPendingOfflineCount(outbox.length)
+            } else {
+              await loadQueue()
+              await openCase(selectedDetail.summary.id)
+            }
             return res
           }}
           onCreatePtp={async (promisedDate, promisedAmount) => {

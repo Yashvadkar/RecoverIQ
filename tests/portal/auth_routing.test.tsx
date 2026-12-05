@@ -17,7 +17,10 @@ function renderAtPath(initialPath: string, authOverrides: Partial<AuthContextVal
     ...authOverrides,
   }
 
-  const router = createMemoryRouter(buildRoutes(), { initialEntries: [initialPath] })
+  const router = createMemoryRouter(
+    buildRoutes({ governance: <div>Executive Governance Mock</div>, worklist: <div>Field Worklist Mock</div> }),
+    { initialEntries: [initialPath] },
+  )
   return {
     ...value,
     ...render(

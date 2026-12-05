@@ -31,26 +31,32 @@ export function GovernancePage({
   const [chainIntact, setChainIntact] = React.useState(true)
   const [maskedCases, setMaskedCases] = React.useState<CaseSummaryRow[]>([])
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const loadAll = React.useCallback(async () => {
     if (!staff) return
-    const [cfgList, auditData, overview] = await Promise.all([
-      governanceAdapter.fetchConfig(),
-      governanceAdapter.fetchAuditLogSlice(30),
-      casesAdapter.listCases(staff.role),
-    ])
-    setConfigs(cfgList)
-    const defCfg = cfgList.find((c) => c.key === "default_missed_emis")
-    if (defCfg && typeof defCfg.value === "number") setDefaultMissedEmis(defCfg.value)
-    const quietCfg = cfgList.find((c) => c.key === "quiet_hours")
-    if (quietCfg && typeof quietCfg.value === "object" && quietCfg.value !== null) {
-      const q = quietCfg.value as { start?: string; end?: string }
-      if (q.start) setQuietStart(q.start)
-      if (q.end) setQuietEnd(q.end)
+    try {
+      const [cfgList, auditData, overview] = await Promise.all([
+        governanceAdapter.fetchConfig(),
+        governanceAdapter.fetchAuditLogSlice(30),
+        casesAdapter.listCases(staff.role),
+      ])
+      setLoadError(null)
+      setConfigs(cfgList)
+      const defCfg = cfgList.find((c) => c.key === "default_missed_emis")
+      if (defCfg && typeof defCfg.value === "number") setDefaultMissedEmis(defCfg.value)
+      const quietCfg = cfgList.find((c) => c.key === "quiet_hours")
+      if (quietCfg && typeof quietCfg.value === "object" && quietCfg.value !== null) {
+        const q = quietCfg.value as { start?: string; end?: string }
+        if (q.start) setQuietStart(q.start)
+        if (q.end) setQuietEnd(q.end)
+      }
+      setAuditRows(auditData.rows)
+      setChainIntact(auditData.chainIntact)
+      setMaskedCases(overview)
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load governance data")
     }
-    setAuditRows(auditData.rows)
-    setChainIntact(auditData.chainIntact)
-    setMaskedCases(overview)
   }, [staff, governanceAdapter, casesAdapter])
 
   React.useEffect(() => {
@@ -79,6 +85,7 @@ export function GovernancePage({
       </div>
 
       {saveMessage ? <div className="rq-pill rq-pill-good">{saveMessage}</div> : null}
+      {loadError ? <div role="alert" className="rq-pill rq-pill-bad">{loadError}</div> : null}
 
       {/* Editable Compliance Rules */}
       <form onSubmit={savePolicyRules} className="rq-card" style={{ display: "grid", gap: "0.85rem" }}>

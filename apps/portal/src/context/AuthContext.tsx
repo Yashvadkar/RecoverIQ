@@ -37,16 +37,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authAdapter])
 
+  const lastUserIdRef = React.useRef<string | null>(null)
+
   React.useEffect(() => {
     void refreshProfile()
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSessionEpoch((n) => n + 1)
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextId = session?.user?.id ?? null
+      if (event === "SIGNED_OUT" || nextId !== lastUserIdRef.current) {
+        lastUserIdRef.current = nextId
+        setSessionEpoch((n) => n + 1)
+      }
       if (!session?.user) {
         setStaff(null)
         setLoading(false)
         return
       }
-      void refreshProfile()
+      if (event !== "TOKEN_REFRESHED") {
+        void refreshProfile()
+      }
     })
     return () => {
       sub.subscription.unsubscribe()

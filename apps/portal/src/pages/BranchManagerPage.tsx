@@ -31,15 +31,19 @@ export function BranchManagerPage({
 
   const refresh = React.useCallback(async () => {
     if (!staff) return
-    const [caseRows, branchData] = await Promise.all([
-      casesAdapter.listCases(staff.role),
-      governanceAdapter.fetchBranchOverview(),
-    ])
-    setCases(caseRows)
-    setAgents(branchData.agents)
-    setBrokenPtps(branchData.brokenPtps)
-    setOpenDisputes(branchData.openDisputes)
-    setNudges(branchData.recentNudges)
+    try {
+      const [caseRows, branchData] = await Promise.all([
+        casesAdapter.listCases(staff.role),
+        governanceAdapter.fetchBranchOverview(),
+      ])
+      setCases(caseRows)
+      setAgents(branchData.agents)
+      setBrokenPtps(branchData.brokenPtps)
+      setOpenDisputes(branchData.openDisputes)
+      setNudges(branchData.recentNudges)
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Unable to load branch data")
+    }
   }, [staff, casesAdapter, governanceAdapter])
 
   React.useEffect(() => {

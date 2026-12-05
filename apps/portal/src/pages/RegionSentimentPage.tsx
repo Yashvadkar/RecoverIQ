@@ -25,14 +25,18 @@ export function RegionSentimentPage({
 
   const loadData = React.useCallback(async () => {
     if (!staff) return
-    const [sent, branch, propsList] = await Promise.all([
-      governanceAdapter.fetchRegionalSentiment(),
-      governanceAdapter.fetchBranchOverview(),
-      governanceAdapter.fetchWeightProposals(),
-    ])
-    setSentimentRows(sent)
-    setAgents([...branch.agents].sort((a, b) => b.recoveryScore - a.recoveryScore))
-    setProposals(propsList)
+    try {
+      const [sent, branch, propsList] = await Promise.all([
+        governanceAdapter.fetchRegionalSentiment(),
+        governanceAdapter.fetchBranchOverview(),
+        governanceAdapter.fetchWeightProposals(),
+      ])
+      setSentimentRows(sent)
+      setAgents([...branch.agents].sort((a, b) => b.recoveryScore - a.recoveryScore))
+      setProposals(propsList)
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Failed to load regional metrics")
+    }
   }, [staff, governanceAdapter])
 
   React.useEffect(() => {

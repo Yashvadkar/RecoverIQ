@@ -23,3 +23,6 @@ supabase/.temp/
 Thumbs.db
 .worktrees/
 worktrees/
+test-results/
+playwright-report/
+.superpowers/
