@@ -21,6 +21,9 @@
 import * as React from "react"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
+import { EscalationMeterSection } from "./EscalationMeterSection"
+import { HalftoneSentimentCard } from "./HalftoneSentimentCard"
+import { AuditLatticePreview } from "./AuditLatticePreview"
 
 export type TtlLink = { label: string; href?: string }
 
@@ -1931,19 +1934,22 @@ export default function TealTreasuryLanding({
       }
       gsap.from(q(".ttl-res-card"), { y: 60, autoAlpha: 0, rotate: 1.5, duration: 1, ease: "power3.out", stagger: 0.1, scrollTrigger: { trigger: one(".ttl-res-grid"), start: "top 85%", once: true } })
 
-      // the footer wordmark rises letter by letter as the page runs out
+      // the footer wordmark rises letter by letter across the full footer scroll reach (fixed unclipped bounds)
       const big = one(".ttl-bigmark")
-      if (big) gsap.from(q(".ttl-bigmark span"), { yPercent: 100, ease: "none", stagger: 0.04, scrollTrigger: { trigger: big, start: "top bottom", end: "top 82%", scrub: 0.6 } })
+      if (big) gsap.from(q(".ttl-bigmark span"), { yPercent: 100, ease: "none", stagger: 0.04, scrollTrigger: { trigger: big, start: "top bottom", end: "bottom bottom", scrub: 0.2 } })
     })
 
     // late layout shifts (accordions, fonts, host content) move the triggers
     let t = 0
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+    const refresh = () => {
       clearTimeout(t)
       t = window.setTimeout(() => ScrollTrigger.refresh(), 160)
-    }) : null
+    }
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refresh) : null
     ro?.observe(root)
+    root.addEventListener("transitionend", refresh)
     return () => {
+      root.removeEventListener("transitionend", refresh)
       ro?.disconnect()
       clearTimeout(t)
       mm.revert()
@@ -2093,6 +2099,16 @@ export default function TealTreasuryLanding({
           </div>
         </section>
       ) : null}
+
+      <section className="ttl-sec" aria-label="Interactive Product Architecture Previews">
+        <div className="ttl-wrap" style={{ display: "grid", gap: "1.25rem" }}>
+          <EscalationMeterSection portalUrl={portalUrl} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem" }}>
+            <HalftoneSentimentCard />
+            <AuditLatticePreview />
+          </div>
+        </div>
+      </section>
 
       {coverage ? (
         <Coverage
@@ -2693,7 +2709,7 @@ const TTL_CSS = `
 .ttl-social a{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink);transition:background-color .2s,color .2s}
 .ttl-social a:hover{background:var(--ttl-ink);color:var(--ttl-page)}
 .ttl-legal{font-size:11px;line-height:1.6;color:var(--ttl-muted);margin-top:18px;max-width:980px}
-.ttl-bigmark{display:flex;justify-content:center;margin-top:40px;font-size:clamp(56px,15vw,220px);line-height:1.05;letter-spacing:-.05em;font-weight:500;color:transparent;-webkit-text-stroke:1px color-mix(in srgb,var(--ttl-ink) 22%,transparent);overflow:hidden;padding:.08em 0 .14em;user-select:none}
+.ttl-bigmark{display:flex;justify-content:center;margin-top:40px;font-size:clamp(42px,12.8vw,210px);line-height:1.05;letter-spacing:-.05em;font-weight:500;color:transparent;-webkit-text-stroke:1px color-mix(in srgb,var(--ttl-ink) 22%,transparent);overflow:hidden;padding:.08em 0 .18em;user-select:none}
 .ttl-bigmark span{display:inline-block;background:linear-gradient(180deg,color-mix(in srgb,var(--ttl-gold) 30%,transparent),transparent 85%);-webkit-background-clip:text;background-clip:text}
 
 /* narrow */
@@ -2843,5 +2859,8 @@ const TTL_CSS = `
 @media (prefers-reduced-motion:reduce){
 .ttl-flow-arrow path:first-child,.ttl-live i,.ttl-label::before,.ttl-view,.ttl-recent-row,.ttl-ledger li,.ttl-done-ic,.ttl-route-line path,.ttl-flow{animation:none}
 .ttl-btn,.ttl-acc,.ttl-stage-layer,.ttl-feat,.ttl-prod-panel,.ttl-sheet{transition:none}
+.ttl-bigmark span{transform:none!important}
 }
 `
+
+export { Dashboard as HeroPreviewDashboard }
