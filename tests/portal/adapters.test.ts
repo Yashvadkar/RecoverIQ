@@ -1,0 +1,203 @@
+import "fake-indexeddb/auto"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createAuthAdapter } from "../../apps/portal/src/services/adapters/authAdapter"
+import { createCasesAdapter } from "../../apps/portal/src/services/adapters/casesAdapter"
+import { createFieldAdapter } from "../../apps/portal/src/services/adapters/fieldAdapter"
+import { createPayLinkAdapter } from "../../apps/portal/src/services/adapters/paylinkAdapter"
+import {
+  clearOutboxForUser,
+  enqueueOfflineVisit,
+  getOutboxNamespace,
+  listOfflineVisits,
+} from "../../apps/portal/src/services/offline/visitOutbox"
+
+function makeMockSupabase(options?: {
+  visitUpsertError?: { code: string; message: string } | null
+}) {
+  const queriedTables: string[] = []
+  const builder = (table: string) => {
+    queriedTables.push(table)
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      order: () => chain,
+      limit: () => chain,
+      ilike: () => chain,
+      or: () => chain,
+      upsert: async () => ({ error: options?.visitUpsertError ?? null }),
+      insert: async () => ({ error: null }),
+      single: async () => {
+        if (table === "case_overview") {
+          return {
+            data: {
+              id: "case-1",
+              account_masked: "XXXX9012",
+              status: "in_progress",
+              channel: "field",
+              risk_score: 74,
+              risk_band: "high",
+              is_default: true,
+              assigned_agent_id: "user-agent-1",
+              branch_id: "branch-pun",
+              region_id: "region-mh",
+              overdue_amount: 55500,
+              missed_emis: 3,
+              overdue_since: "2026-09-20",
+              contact_attempts: 3,
+              dpd: 74,
+              dpd_bucket: "61-90",
+              masked_name: "P****** B******",
+              masked_phone: "******9012",
+              city: "Pune",
+              state: "Maharashtra",
+              pincode: "411005",
+            },
+            error: null,
+          }
+        }
+        if (table === "cases") {
+          return { data: { id: "case-1", borrower_id: "bor-1", account_id: "acc-1" }, error: null }
+        }
+        if (table === "borrower_pii") {
+          return {
+            data: { borrower_id: "bor-1", full_name: "Prakash Bhosale", phone: "+919823019012", email: null, address: "Pune" },
+            error: null,
+          }
+        }
+        if (table === "loan_accounts") {
+          return { data: { id: "acc-1", account_number: "LN-MH-PUN-9012", product: "MSME", emi_amount: 18500, outstanding_amount: 420000 }, error: null }
+        }
+        return { data: null, error: null }
+      },
+      maybeSingle: async () => ({ data: null, error: null }),
+      then: (resolve: (val: { data: unknown[]; error: null }) => void) =>
+        Promise.resolve(resolve({ data: [], error: null })),
+    }
+    return chain
+  }
+
+  return {
+    queriedTables,
+    client: {
+      from: (table: string) => builder(table),
+      auth: {
+        signOut: vi.fn(async () => ({ error: null })),
+        signInWithPassword: vi.fn(async () => ({ data: { user: { id: "u1", email: "agent@recoveriq.local" } }, error: null })),
+        getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
+      },
+      removeAllChannels: vi.fn(async () => []),
+      channel: vi.fn(() => ({
+        on: vi.fn().mockReturnThis(),
+        subscribe: vi.fn().mockReturnThis(),
+      })),
+      removeChannel: vi.fn(async () => "ok"),
+    },
+  }
+}
+
+describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
+  beforeEach(async () => {
+    await clearOutboxForUser("user-a")
+    await clearOutboxForUser("user-b")
+  })
+
+  it("never queries borrower_pii or loan_accounts when role is executive or l1_manager", async () => {
+    for (const role of ["executive", "l1_manager"] as const) {
+      const mock = makeMockSupabase()
+      const casesAdapter = createCasesAdapter(mock.client as never)
+      const detail = await casesAdapter.getCaseDetail("case-1", role)
+      expect(mock.queriedTables).not.toContain("borrower_pii")
+      expect(mock.queriedTables).not.toContain("loan_accounts")
+      expect(detail.pii).toBeNull()
+      expect(detail.loanAccount).toBeNull()
+    }
+
+    const agentMock = makeMockSupabase()
+    const agentCases = createCasesAdapter(agentMock.client as never)
+    const agentDetail = await agentCases.getCaseDetail("case-1", "agent")
+    expect(agentMock.queriedTables).toContain("borrower_pii")
+    expect(agentMock.queriedTables).toContain("loan_accounts")
+    expect(agentDetail.pii?.full_name).toBe("Prakash Bhosale")
+  })
+
+  it("namespaces IndexedDB visit outbox by user_id, deduplicates UUIDs, and quarantines 42501 RLS failures", async () => {
+    expect(getOutboxNamespace("user-a")).toBe("rq_offline_visits:user-a")
+    const sharedId = "visit-uuid-1"
+    await enqueueOfflineVisit("user-a", {
+      id: sharedId,
+      caseId: "case-1",
+      userId: "user-a",
+      checkedInAt: "2026-12-05T10:00:00.000Z",
+      lat: 18.52,
+      lng: 73.85,
+      accuracyM: 12,
+      outcome: "visited",
+      status: "pending",
+    })
+    await enqueueOfflineVisit("user-a", {
+      id: sharedId,
+      caseId: "case-1",
+      userId: "user-a",
+      checkedInAt: "2026-12-05T10:00:05.000Z",
+      lat: 18.52,
+      lng: 73.85,
+      accuracyM: 12,
+      outcome: "visited",
+      status: "pending",
+    })
+
+    expect(await listOfflineVisits("user-a")).toHaveLength(1)
+    expect(await listOfflineVisits("user-b")).toHaveLength(0)
+
+    const rlsBlockedMock = makeMockSupabase({
+      visitUpsertError: { code: "42501", message: "new row violates row-level security policy" },
+    })
+    const fieldAdapter = createFieldAdapter(rlsBlockedMock.client as never)
+    const summary = await fieldAdapter.syncOfflineVisitsSummary("user-a")
+    expect(summary.synced).toBe(0)
+    expect(summary.failedPermanent).toBe(1)
+    expect(summary.pending).toBe(0)
+  })
+
+  it("rejects signInDemoRole outside dev or when VITE_ENABLE_DEMO_SWITCHER !== true", async () => {
+    const mock = makeMockSupabase()
+    const disabledAuth = createAuthAdapter(mock.client as never, { isDev: false, enableDemoSwitcher: "true" })
+    await expect(disabledAuth.signInDemoRole("agent")).rejects.toThrow(/disabled/i)
+
+    const flagOffAuth = createAuthAdapter(mock.client as never, { isDev: true, enableDemoSwitcher: "false" })
+    await expect(flagOffAuth.signInDemoRole("agent")).rejects.toThrow(/disabled/i)
+  })
+
+  it("submits PayLink payment confirmation with idempotency key, PTP, and hardship actions", async () => {
+    const calls: Array<{ url: string; body?: string }> = []
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: typeof init?.body === "string" ? init.body : undefined })
+      return new Response(
+        JSON.stringify({
+          receipt: {
+            paymentId: "pay-1",
+            caseId: "case-1",
+            gatewayOrderId: "ord-1",
+            gatewayPaymentId: "gw-1",
+            amount: 9200,
+            method: "upi_intent",
+            confirmedAt: "2026-12-05T10:15:00.000Z",
+            caseStatus: "paid",
+          },
+          ok: true,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )
+    })
+
+    const paylink = createPayLinkAdapter("http://127.0.0.1:54321", "anon-key", fetchMock as never)
+    const receipt = await paylink.submitDemoPaymentConfirmation("demo", "demo", 9200, "upi_intent", "idem-123")
+    expect(receipt.caseStatus).toBe("paid")
+    expect(calls[0].body).toContain("idem-123")
+
+    await paylink.submitBorrowerPtp("demo", "demo", "2026-12-10", 4600)
+    await paylink.submitBorrowerHardship("demo", "demo", "Temporary salary delay")
+    expect(calls).toHaveLength(3)
+  })
+})
