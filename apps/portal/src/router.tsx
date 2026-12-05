@@ -3,7 +3,10 @@ import { createBrowserRouter, Link, Navigate, type RouteObject } from "react-rou
 import { PortalShell, ROLE_HOME } from "./components/PortalShell"
 import { useAuth } from "./context/AuthContext"
 import { BranchManagerPage } from "./pages/BranchManagerPage"
+import { GovernancePage } from "./pages/GovernancePage"
 import { LoginPage } from "./pages/LoginPage"
+import { PublicPayPage } from "./pages/PublicPayPage"
+import { RegionSentimentPage } from "./pages/RegionSentimentPage"
 import { WorklistPage } from "./pages/WorklistPage"
 import type { AppRole } from "./services/adapters/types"
 
@@ -61,7 +64,7 @@ export function buildRoutes(pages: RoutePagesOverride = {}): RouteObject[] {
   return [
     { path: "/", element: <IndexRedirect /> },
     { path: "/login", element: <LoginPage /> },
-    { path: "/pay/:caseId", element: pages.pay ?? <div style={{ padding: "2rem" }}>Public PayLink Loading...</div> },
+    { path: "/pay/:caseId", element: pages.pay ?? <PublicPayPage /> },
     {
       element: <RequireStaffShell />,
       children: [
@@ -75,11 +78,11 @@ export function buildRoutes(pages: RoutePagesOverride = {}): RouteObject[] {
         },
         {
           path: "/region",
-          element: <RequireRole allowed={["l1_manager", "executive"]}>{pages.region ?? <div className="rq-card">City & State Sentiment</div>}</RequireRole>,
+          element: <RequireRole allowed={["l1_manager", "executive"]}>{pages.region ?? <RegionSentimentPage />}</RequireRole>,
         },
         {
           path: "/governance",
-          element: <RequireRole allowed={["executive"]}>{pages.governance ?? <div className="rq-card">Executive Governance</div>}</RequireRole>,
+          element: <RequireRole allowed={["executive"]}>{pages.governance ?? <GovernancePage />}</RequireRole>,
         },
       ],
     },
