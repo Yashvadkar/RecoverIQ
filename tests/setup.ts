@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto"
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
 import { afterEach } from "vitest"
@@ -48,6 +49,20 @@ if (typeof window !== "undefined") {
         }
       }
     } as typeof Request
+  }
+  if (typeof HTMLDialogElement !== "undefined") {
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function () {
+        this.setAttribute("open", "")
+      }
+    }
+    if (!HTMLDialogElement.prototype.close) {
+      HTMLDialogElement.prototype.close = function (returnValue?: string) {
+        this.removeAttribute("open")
+        if (returnValue !== undefined) this.returnValue = returnValue
+        this.dispatchEvent(new Event("close"))
+      }
+    }
   }
 }
 

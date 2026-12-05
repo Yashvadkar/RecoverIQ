@@ -2,7 +2,9 @@ import * as React from "react"
 import { createBrowserRouter, Link, Navigate, type RouteObject } from "react-router"
 import { PortalShell, ROLE_HOME } from "./components/PortalShell"
 import { useAuth } from "./context/AuthContext"
+import { BranchManagerPage } from "./pages/BranchManagerPage"
 import { LoginPage } from "./pages/LoginPage"
+import { WorklistPage } from "./pages/WorklistPage"
 import type { AppRole } from "./services/adapters/types"
 
 function IndexRedirect() {
@@ -65,11 +67,11 @@ export function buildRoutes(pages: RoutePagesOverride = {}): RouteObject[] {
       children: [
         {
           path: "/worklist",
-          element: <RequireRole allowed={["agent", "l2_manager"]}>{pages.worklist ?? <div className="rq-card">Field Worklist</div>}</RequireRole>,
+          element: <RequireRole allowed={["agent", "l2_manager"]}>{pages.worklist ?? <WorklistPage />}</RequireRole>,
         },
         {
           path: "/branch",
-          element: <RequireRole allowed={["l2_manager"]}>{pages.branch ?? <div className="rq-card">Branch Management</div>}</RequireRole>,
+          element: <RequireRole allowed={["l2_manager"]}>{pages.branch ?? <BranchManagerPage />}</RequireRole>,
         },
         {
           path: "/region",
