@@ -137,6 +137,9 @@ describe("Local Supabase RLS, PII Boundaries, and Postgres Triggers", () => {
       .single()
     expect(findErr).toBeNull()
 
+    await admin.from("cases").update({ status: "assigned" }).eq("id", targetCase!.id)
+    await admin.from("payments").delete().eq("case_id", targetCase!.id)
+
     const { error: blockedErr } = await admin
       .from("cases")
       .update({ status: "paid" })
@@ -144,15 +147,19 @@ describe("Local Supabase RLS, PII Boundaries, and Postgres Triggers", () => {
     expect(blockedErr).not.toBeNull()
     expect(blockedErr!.code).toBe("23514")
 
-    const { error: payErr } = await admin.from("payments").insert({
-      case_id: targetCase!.id,
-      amount: 63000,
-      method: "upi_intent",
-      status: "confirmed",
-      gateway_order_id: `ord_test_${Date.now()}`,
-      gateway_payment_id: `pay_test_${Date.now()}`,
-      confirmed_at: new Date().toISOString(),
-    })
+    const { data: insertedPay, error: payErr } = await admin
+      .from("payments")
+      .insert({
+        case_id: targetCase!.id,
+        amount: 63000,
+        method: "upi_intent",
+        status: "confirmed",
+        gateway_order_id: `ord_test_${Date.now()}`,
+        gateway_payment_id: `pay_test_${Date.now()}`,
+        confirmed_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single()
     expect(payErr).toBeNull()
 
     const { error: paidErr } = await admin
@@ -160,6 +167,9 @@ describe("Local Supabase RLS, PII Boundaries, and Postgres Triggers", () => {
       .update({ status: "paid" })
       .eq("id", targetCase!.id)
     expect(paidErr).toBeNull()
+
+    await admin.from("cases").update({ status: "assigned" }).eq("id", targetCase!.id)
+    if (insertedPay?.id) await admin.from("payments").delete().eq("id", insertedPay.id)
   })
 
   it("test_config_default_missed_emis_recomputes_is_default_and_appends_hash_chained_audit_log", async () => {
