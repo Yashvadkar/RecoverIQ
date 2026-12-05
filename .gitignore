@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+supabase/.temp/
+
+# Large local archives & recordings
+*.zip
+*.mp4
+*.mov
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+.worktrees/
+worktrees/
