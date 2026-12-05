@@ -2,11 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@shared/database.types"
 import type { AppRole, AuthAdapter, AuthenticatedStaff } from "./types"
 
-const DEMO_USERS: Record<AppRole, { email: string; password: string }> = {
-  agent: { email: "agent@recoveriq.local", password: "RecoverIQ!Dev2026" },
-  l2_manager: { email: "l2@recoveriq.local", password: "RecoverIQ!Dev2026" },
-  l1_manager: { email: "l1@recoveriq.local", password: "RecoverIQ!Dev2026" },
-  executive: { email: "exec@recoveriq.local", password: "RecoverIQ!Dev2026" },
+function resolveDemoCredentials(role: AppRole): { email: string; password: string } | null {
+  if (!import.meta.env.DEV) return null
+  const table: Record<AppRole, { email: string; password: string }> = {
+    agent: { email: "agent@recoveriq.local", password: "RecoverIQ!Dev2026" },
+    l2_manager: { email: "l2@recoveriq.local", password: "RecoverIQ!Dev2026" },
+    l1_manager: { email: "l1@recoveriq.local", password: "RecoverIQ!Dev2026" },
+    executive: { email: "exec@recoveriq.local", password: "RecoverIQ!Dev2026" },
+  }
+  return table[role]
 }
 
 export function createAuthAdapter(
@@ -56,10 +60,11 @@ export function createAuthAdapter(
     },
 
     async signInDemoRole(role: AppRole) {
-      if (!isDev || demoFlag !== "true") {
+      if (!import.meta.env.DEV || !isDev || demoFlag !== "true") {
         throw new Error("Demo role switcher is disabled outside local development")
       }
-      const creds = DEMO_USERS[role]
+      const creds = resolveDemoCredentials(role)
+      if (!creds) throw new Error("Demo role switcher is disabled")
       return this.signInWithPassword(creds.email, creds.password)
     },
 

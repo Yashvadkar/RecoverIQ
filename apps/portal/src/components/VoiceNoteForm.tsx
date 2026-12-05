@@ -47,9 +47,29 @@ export function VoiceNoteForm({
   const [listening, setListening] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
   const recRef = React.useRef<SpeechRecognitionInstance | null>(null)
 
+  React.useEffect(() => {
+    return () => {
+      try {
+        recRef.current?.stop()
+      } catch {
+        // ignore inactive cleanup
+      }
+    }
+  }, [])
+
   const detectedSentiment = sentimentOverride ?? inferSentiment(body)
+
+  const stopVoice = () => {
+    try {
+      recRef.current?.stop()
+    } catch {
+      // ignore stop error
+    }
+    setListening(false)
+  }
 
   const startVoice = () => {
     if (!speechCtor) return
@@ -76,6 +96,7 @@ export function VoiceNoteForm({
     if (!body.trim()) return
     setSaving(true)
     setStatusMsg(null)
+    setErrorMsg(null)
     try {
       const langObj = LANGUAGES.find((l) => l.code === language)
       await onSubmitNote({
@@ -88,6 +109,8 @@ export function VoiceNoteForm({
       setSentimentOverride(null)
       setSource("typed")
       setStatusMsg("Borrower statement saved.")
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save borrower note")
     } finally {
       setSaving(false)
     }
@@ -117,8 +140,8 @@ export function VoiceNoteForm({
         <button
           type="button"
           className="rq-btn"
-          disabled={!speechCtor || listening}
-          onClick={startVoice}
+          disabled={!speechCtor}
+          onClick={listening ? stopVoice : startVoice}
         >
           {listening ? "Stop Mic" : "Voice Dictate"}
         </button>
@@ -159,6 +182,7 @@ export function VoiceNoteForm({
       </label>
 
       {statusMsg ? <div className="rq-pill rq-pill-good">{statusMsg}</div> : null}
+      {errorMsg ? <div role="alert" className="rq-pill rq-pill-bad">{errorMsg}</div> : null}
 
       <div>
         <button type="submit" disabled={saving || !body.trim()} className="rq-btn rq-btn-primary">

@@ -74,6 +74,8 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
 
       const isOffline = typeof navigator !== "undefined" && navigator.onLine === false
       if (!isOffline) {
+        let upsertErr: { code?: string; message: string } | null = null
+        let thrownNetwork = false
         try {
           const { error } = await client.from("visits").upsert(
             {
@@ -88,16 +90,16 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
             },
             { onConflict: "id", ignoreDuplicates: true },
           )
-          if (!error) {
-            return { id, queued: false, fallbackGpsUsed, checkedInAt }
-          }
-          if (isPermanentDbRejection(error.code)) {
-            throw new Error(error.message)
-          }
-        } catch (err) {
-          if (err instanceof Error && err.message.includes("row-level security")) {
-            throw err
-          }
+          upsertErr = error
+        } catch {
+          thrownNetwork = true
+        }
+
+        if (!thrownNetwork && !upsertErr) {
+          return { id, queued: false, fallbackGpsUsed, checkedInAt }
+        }
+        if (upsertErr && isPermanentDbRejection(upsertErr.code)) {
+          throw new Error(upsertErr.message)
         }
       }
 

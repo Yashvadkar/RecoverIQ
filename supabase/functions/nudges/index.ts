@@ -1,6 +1,8 @@
 import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import { requireRole } from "../_shared/auth.ts";
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 function minutesInTimeZone(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -13,14 +15,16 @@ function minutesInTimeZone(date: Date, timeZone: string): number {
   return hh * 60 + mm;
 }
 
-function parseHhMm(hhmm: string): number {
+function parseHhMm(hhmm: string): number | null {
+  if (!HHMM_RE.test(hhmm)) return null;
   const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + (m || 0);
+  return h * 60 + m;
 }
 
 function isWithinQuietHours(nowMins: number, startStr: string, endStr: string): boolean {
   const start = parseHhMm(startStr);
   const end = parseHhMm(endStr);
+  if (start === null || end === null) return true; // Fail closed on malformed config
   return start > end ? nowMins >= start || nowMins < end : nowMins >= start && nowMins < end;
 }
 
@@ -32,10 +36,9 @@ Deno.serve(async (req: Request) => {
   if (!gate.ok) return jsonResponse({ error: gate.message }, gate.status);
 
   try {
-    const { caseId, channel, overrideIsoTime } = await req.json() as {
+    const { caseId, channel } = await req.json() as {
       caseId?: string;
       channel?: "sms" | "whatsapp" | "email";
-      overrideIsoTime?: string;
     };
     if (!caseId || !channel) {
       return jsonResponse({ error: "caseId and channel required" }, 400);
@@ -43,7 +46,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: c, error: cErr } = await gate.caller.admin
       .from("cases")
-      .select("id, branch_id, region_id, assigned_agent_id, borrower_id, borrowers(nudge_consent)")
+      .select("id, status, branch_id, region_id, assigned_agent_id, borrower_id, borrowers(nudge_consent)")
       .eq("id", caseId)
       .maybeSingle();
     if (cErr || !c) return jsonResponse({ error: "Case not found" }, 404);
@@ -53,6 +56,12 @@ Deno.serve(async (req: Request) => {
     }
     if (gate.caller.role === "l2_manager" && c.branch_id !== gate.caller.branchId) {
       return jsonResponse({ error: "Case outside branch scope" }, 403);
+    }
+    if (gate.caller.role === "l1_manager" && c.region_id !== gate.caller.regionId) {
+      return jsonResponse({ error: "Case outside region scope" }, 403);
+    }
+    if (c.status === "paid" || c.status === "closed") {
+      return jsonResponse({ error: "Cannot dispatch nudge on settled/closed case" }, 400);
     }
 
     const borrower = Array.isArray(c.borrowers) ? c.borrowers[0] : c.borrowers;
@@ -76,9 +85,19 @@ Deno.serve(async (req: Request) => {
       end: string;
       tz?: string;
     };
-    const nowDate = overrideIsoTime ? new Date(overrideIsoTime) : new Date();
-    const nowMins = minutesInTimeZone(nowDate, quiet.tz ?? "Asia/Kolkata");
 
+    const startValid = parseHhMm(quiet.start) !== null;
+    const endValid = parseHhMm(quiet.end) !== null;
+    if (!startValid || !endValid) {
+      const { data: blockedRow } = await gate.caller.admin
+        .from("nudges")
+        .insert({ case_id: caseId, channel, status: "blocked", blocked_reason: "INVALID_QUIET_HOURS_CONFIG" })
+        .select()
+        .single();
+      return jsonResponse({ blocked: true, nudge: blockedRow }, 200);
+    }
+
+    const nowMins = minutesInTimeZone(new Date(), quiet.tz ?? "Asia/Kolkata");
     if (isWithinQuietHours(nowMins, quiet.start, quiet.end)) {
       const { data: blockedRow } = await gate.caller.admin
         .from("nudges")

@@ -28,6 +28,7 @@ export function BranchManagerPage({
   const [openDisputes, setOpenDisputes] = React.useState<Array<{ id: string; caseId: string; reason: string; status: string; createdAt: string }>>([])
   const [nudges, setNudges] = React.useState<Array<{ id: string; caseId: string; channel: string; status: string; blockedReason: string | null; createdAt: string }>>([])
   const [feedback, setFeedback] = React.useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
 
   const refresh = React.useCallback(async () => {
     if (!staff) return
@@ -36,13 +37,16 @@ export function BranchManagerPage({
         casesAdapter.listCases(staff.role),
         governanceAdapter.fetchBranchOverview(),
       ])
+      setErrorMsg(null)
       setCases(caseRows)
       setAgents(branchData.agents)
       setBrokenPtps(branchData.brokenPtps)
       setOpenDisputes(branchData.openDisputes)
       setNudges(branchData.recentNudges)
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Unable to load branch data")
+      setCases([])
+      setAgents([])
+      setErrorMsg(err instanceof Error ? err.message : "Unable to load branch data")
     }
   }, [staff, casesAdapter, governanceAdapter])
 
@@ -62,6 +66,7 @@ export function BranchManagerPage({
       </div>
 
       {feedback ? <div className="rq-pill rq-pill-good">{feedback}</div> : null}
+      {errorMsg ? <div role="alert" className="rq-pill rq-pill-bad">{errorMsg}</div> : null}
 
       {/* Agent Workload & Pin-Code Table (`@container` responsive) */}
       <section className="rq-card" style={{ display: "grid", gap: "0.75rem" }}>

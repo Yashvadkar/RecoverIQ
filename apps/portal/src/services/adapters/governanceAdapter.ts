@@ -87,8 +87,7 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
           }
         }
         const prev = chronological[idx - 1]
-        const contiguous = row.id === prev.id + 1
-        const valid = contiguous ? Boolean(row.row_hash && row.prev_hash === prev.row_hash) : Boolean(row.row_hash)
+        const valid = Boolean(row.row_hash && row.prev_hash === prev.row_hash)
         if (!valid) chainIntact = false
         return {
           id: row.id,

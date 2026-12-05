@@ -15,6 +15,7 @@ export function PublicPayPage({
 
   const [summary, setSummary] = React.useState<PublicPaySummary | null>(null)
   const [receipt, setReceipt] = React.useState<PaymentReceipt | null>(null)
+  const [attemptKey] = React.useState(() => `evt_${caseId}_${crypto.randomUUID()}`)
   const [method, setMethod] = React.useState("upi_intent")
   const [ptpDate, setPtpDate] = React.useState(() => new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10))
   const [hardshipReason, setHardshipReason] = React.useState("")
@@ -34,12 +35,14 @@ export function PublicPayPage({
     })()
   }, [adapter, caseId, token])
 
+  const isTerminal = summary?.status === "paid" || summary?.status === "closed"
+
   const handlePayNow = async () => {
-    if (!summary) return
+    if (!summary || isTerminal) return
     setBusy(true)
     setError(null)
     try {
-      const rec = await adapter.submitDemoPaymentConfirmation(caseId, token, summary.overdueAmount, method)
+      const rec = await adapter.submitDemoPaymentConfirmation(caseId, token, summary.overdueAmount, method, attemptKey)
       setReceipt(rec)
       setSummary({ ...summary, status: rec.caseStatus })
     } catch (err) {
@@ -89,6 +92,18 @@ export function PublicPayPage({
           )}
         </div>
 
+        {isTerminal && !receipt ? (
+          <section className="rq-card" style={{ border: "2px solid var(--rq-good)", display: "grid", gap: "0.45rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong>Account Already Settled</strong>
+              <span className="rq-pill rq-pill-good">{summary?.status}</span>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--rq-muted)" }}>
+              No further payment, Promise-to-Pay, or hardship action is required for {summary?.accountMasked}.
+            </p>
+          </section>
+        ) : null}
+
         {/* Calder Venn Stamped Receipt Card */}
         {receipt ? (
           <section className="rq-card" style={{ border: "2px solid var(--rq-good)", display: "grid", gap: "0.55rem" }}>
@@ -108,7 +123,7 @@ export function PublicPayPage({
         {statusNotice ? <div className="rq-pill rq-pill-good">{statusNotice}</div> : null}
 
         {/* Johnson (2012) Strictly 3 Structured Resolution Choices */}
-        {summary && !receipt ? (
+        {summary && !receipt && !isTerminal ? (
           <div style={{ display: "grid", gap: "0.9rem" }}>
             <section className="rq-card" style={{ display: "grid", gap: "0.65rem" }}>
               <strong>1. Pay Overdue Balance Today</strong>
@@ -131,9 +146,12 @@ export function PublicPayPage({
               onSubmit={async (e) => {
                 e.preventDefault()
                 setBusy(true)
+                setError(null)
                 try {
                   await adapter.submitBorrowerPtp(caseId, token, ptpDate, summary.overdueAmount)
                   setStatusNotice(`Promise-to-Pay scheduled cleanly for ${ptpDate}.`)
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to schedule Promise-to-Pay")
                 } finally {
                   setBusy(false)
                 }
@@ -142,7 +160,10 @@ export function PublicPayPage({
               style={{ display: "grid", gap: "0.65rem" }}
             >
               <strong>2. Lock Promise-to-Pay Date</strong>
-              <input type="date" required value={ptpDate} onChange={(e) => setPtpDate(e.target.value)} />
+              <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.84rem" }}>
+                <span>Promised Payment Date</span>
+                <input type="date" required value={ptpDate} onChange={(e) => setPtpDate(e.target.value)} />
+              </label>
               <div>
                 <button type="submit" disabled={busy} className="rq-btn">
                   Lock Promise-to-Pay
@@ -155,10 +176,13 @@ export function PublicPayPage({
                 e.preventDefault()
                 if (!hardshipReason.trim()) return
                 setBusy(true)
+                setError(null)
                 try {
                   await adapter.submitBorrowerHardship(caseId, token, hardshipReason.trim())
                   setStatusNotice("Hardship support request submitted for branch review.")
                   setHardshipReason("")
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to submit hardship request")
                 } finally {
                   setBusy(false)
                 }
@@ -167,13 +191,16 @@ export function PublicPayPage({
               style={{ display: "grid", gap: "0.65rem" }}
             >
               <strong>3. Submit Hardship Support Request</strong>
-              <input
-                type="text"
-                required
-                value={hardshipReason}
-                onChange={(e) => setHardshipReason(e.target.value)}
-                placeholder="Medical bill, salary delay, or invoice dispute..."
-              />
+              <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.84rem" }}>
+                <span>Hardship Reason</span>
+                <input
+                  type="text"
+                  required
+                  value={hardshipReason}
+                  onChange={(e) => setHardshipReason(e.target.value)}
+                  placeholder="Medical bill, salary delay, or invoice dispute..."
+                />
+              </label>
               <div>
                 <button type="submit" disabled={busy} className="rq-btn">
                   Submit Hardship Request

@@ -32,6 +32,7 @@ export function WorklistPage({
   const [channelFilter, setChannelFilter] = React.useState<CaseChannel | "all">("all")
   const [pendingOfflineCount, setPendingOfflineCount] = React.useState(0)
   const [syncMessage, setSyncMessage] = React.useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
 
   const loadQueue = React.useCallback(async () => {
     if (!staff) return
@@ -41,11 +42,13 @@ export function WorklistPage({
         dpdBucket,
         channel: channelFilter,
       })
+      setErrorMessage(null)
       setCases(rows)
       const outbox = await listOfflineVisits(staff.id)
       setPendingOfflineCount(outbox.length)
     } catch (err) {
-      setSyncMessage(err instanceof Error ? err.message : "Unable to load worklist")
+      setCases([])
+      setErrorMessage(err instanceof Error ? err.message : "Unable to load worklist")
     }
   }, [staff, casesAdapter, search, dpdBucket, channelFilter])
 
@@ -113,6 +116,7 @@ export function WorklistPage({
       </div>
 
       {syncMessage ? <div className="rq-pill rq-pill-good">{syncMessage}</div> : null}
+      {errorMessage ? <div role="alert" className="rq-pill rq-pill-bad">{errorMessage}</div> : null}
 
       {/* Behavioral Micro-Sprint Widget (top-3 priority cognitive-load focus) */}
       <section className="rq-card" aria-labelledby="sprint-heading" style={{ background: "var(--rq-paper)" }}>
@@ -219,6 +223,7 @@ export function WorklistPage({
 
       {selectedDetail ? (
         <CaseInspectorDrawer
+          key={selectedDetail.summary.id}
           detail={selectedDetail}
           userId={staff.id}
           onAddNote={async (noteInput) => {

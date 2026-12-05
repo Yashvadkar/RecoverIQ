@@ -31,6 +31,20 @@ Deno.serve(async (req: Request) => {
 
     if (action === "assign_case") {
       const { agentId, channel } = body as { agentId?: string | null; channel?: "field" | "digital" };
+      if (agentId) {
+        const { data: agentProf, error: agErr } = await gate.caller.admin
+          .from("profiles")
+          .select("id, role, branch_id, is_active")
+          .eq("id", agentId)
+          .eq("role", "agent")
+          .eq("branch_id", targetCase.branch_id)
+          .eq("is_active", true)
+          .maybeSingle();
+        if (agErr || !agentProf) {
+          return jsonResponse({ error: "Target agent is inactive or outside case branch" }, 403);
+        }
+      }
+
       const updatePayload: Record<string, unknown> = {};
       if (agentId !== undefined) updatePayload.assigned_agent_id = agentId;
       if (channel === "field" || channel === "digital") updatePayload.channel = channel;
@@ -56,11 +70,17 @@ Deno.serve(async (req: Request) => {
     if (action === "escalate_broken_ptp") {
       const { ptpId } = body as { ptpId?: string };
       if (ptpId) {
-        await gate.caller.admin
+        const { data: ptpRow, error: ptpErr } = await gate.caller.admin
           .from("promises_to_pay")
           .update({ status: "broken", resolved_at: new Date().toISOString() })
-          .eq("id", ptpId);
+          .eq("id", ptpId)
+          .eq("case_id", caseId)
+          .select("id")
+          .maybeSingle();
+        if (ptpErr) return jsonResponse({ error: ptpErr.message }, 400);
+        if (!ptpRow) return jsonResponse({ error: "PTP does not belong to target case" }, 404);
       }
+
       const { data, error } = await gate.caller.admin
         .from("cases")
         .update({ status: "escalated", channel: "field" })
@@ -94,9 +114,11 @@ Deno.serve(async (req: Request) => {
           resolved_at: status === "resolved" || status === "rejected" ? new Date().toISOString() : null,
         })
         .eq("id", disputeId)
+        .eq("case_id", caseId)
         .select()
-        .single();
+        .maybeSingle();
       if (error) return jsonResponse({ error: error.message }, 400);
+      if (!data) return jsonResponse({ error: "Dispute does not belong to target case" }, 404);
 
       await gate.caller.admin.from("case_events").insert({
         case_id: caseId,

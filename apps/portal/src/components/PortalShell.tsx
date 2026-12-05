@@ -31,7 +31,7 @@ const SHOW_DEMO_SWITCHER =
 const LANDING_URL = import.meta.env.VITE_LANDING_URL || "http://localhost:5173"
 
 export function PortalShell() {
-  const { staff, signOut, signInDemoRole } = useAuth()
+  const { staff, signOut, signInDemoRole, sessionEpoch } = useAuth()
   const navigate = useNavigate()
   const [drawerOpen, setDrawerOpen] = React.useState(false)
   const [isOnline, setIsOnline] = React.useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true))
@@ -143,7 +143,7 @@ export function PortalShell() {
         </header>
 
         <main className="rq-page-body" tabIndex={-1}>
-          <Outlet />
+          <Outlet key={sessionEpoch} />
         </main>
       </div>
     </div>

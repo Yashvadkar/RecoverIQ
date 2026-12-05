@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createAuthAdapter } from "../../apps/portal/src/services/adapters/authAdapter"
 import { createCasesAdapter } from "../../apps/portal/src/services/adapters/casesAdapter"
 import { createFieldAdapter } from "../../apps/portal/src/services/adapters/fieldAdapter"
+import { createGovernanceAdapter } from "../../apps/portal/src/services/adapters/governanceAdapter"
 import { createPayLinkAdapter } from "../../apps/portal/src/services/adapters/paylinkAdapter"
 import {
   clearOutboxForUser,
@@ -199,5 +200,37 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     await paylink.submitBorrowerPtp("demo", "demo", "2026-12-10", 4600)
     await paylink.submitBorrowerHardship("demo", "demo", "Temporary salary delay")
     expect(calls).toHaveLength(3)
+  })
+
+  it("throws on online permanent FK rejection 23503 instead of queueing into offline outbox", async () => {
+    const fkFailMock = makeMockSupabase({
+      visitUpsertError: { code: "23503", message: "insert on table visits violates foreign key constraint" },
+    })
+    const fieldAdapter = createFieldAdapter(fkFailMock.client as never)
+    await expect(
+      fieldAdapter.recordVisitCheckIn({ caseId: "bad-case", lat: 18.5, lng: 73.8, outcome: "visited" }, "user-a"),
+    ).rejects.toThrow(/foreign key/i)
+    expect(await listOfflineVisits("user-a")).toHaveLength(0)
+  })
+
+  it("audit_log continuity check catches mismatched hashes even across ID sequence gaps", async () => {
+    const auditMockClient = {
+      from: () => ({
+        select: () => ({
+          order: () => ({
+            limit: async () => ({
+              data: [
+                { id: 12, created_at: "2026-12-05T10:02:00Z", actor_role: "executive", action: "update", entity: "config", entity_id: "k", prev_hash: "tampered_hash", row_hash: "h2" },
+                { id: 10, created_at: "2026-12-05T10:00:00Z", actor_role: "executive", action: "update", entity: "config", entity_id: "k", prev_hash: null, row_hash: "h1" },
+              ],
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    }
+    const gov = createGovernanceAdapter(auditMockClient as never)
+    const audit = await gov.fetchAuditLogSlice(30)
+    expect(audit.chainIntact).toBe(false)
   })
 })

@@ -126,6 +126,50 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
     expect(screen.getByText(/19:00-08:00 IST/i)).toBeInTheDocument()
   })
 
+  it("resets CaseInspectorDrawer PTP amount cleanly when switching inspected cases", async () => {
+    const secondCase = {
+      ...SAMPLE_CASES[0],
+      id: "c-second",
+      accountMasked: "XXXX7777",
+      riskScore: 42,
+      overdueAmount: 9200,
+    }
+    const casesAdapter: CasesAdapter = {
+      listCases: vi.fn(async () => [SAMPLE_CASES[1], secondCase]),
+      getCaseDetail: vi.fn(async (id: string) =>
+        id === "c-high" ? SAMPLE_DETAIL : { ...SAMPLE_DETAIL, summary: secondCase },
+      ),
+      subscribeCaseChanges: vi.fn(() => () => {}),
+      assignCase: vi.fn(async () => {}),
+      escalateBrokenPtp: vi.fn(async () => {}),
+      resolveDispute: vi.fn(async () => {}),
+      dispatchNudge: vi.fn(async () => ({ blocked: false })),
+    }
+    const fieldAdapter: FieldAdapter = {
+      recordVisitCheckIn: vi.fn(async () => ({ id: "v1", queued: false, fallbackGpsUsed: false, checkedInAt: "2026-12-05T10:00:00Z" })),
+      syncOfflineVisits: vi.fn(async () => 0),
+      syncOfflineVisitsSummary: vi.fn(async () => ({ synced: 0, failedPermanent: 0, pending: 0 })),
+      addBorrowerNote: vi.fn(async () => {}),
+      createPromiseToPay: vi.fn(async () => {}),
+      raiseDispute: vi.fn(async () => {}),
+    }
+
+    render(
+      <AuthContext.Provider value={makeAuth("agent")}>
+        <WorklistPage casesAdapter={casesAdapter} fieldAdapter={fieldAdapter} />
+      </AuthContext.Provider>,
+    )
+
+    const inspectButtons = await screen.findAllByRole("button", { name: /inspect case/i })
+    fireEvent.click(inspectButtons[0])
+    expect(await screen.findByLabelText(/amount \(inr\)/i)).toHaveValue("55500")
+
+    fireEvent.click(inspectButtons[1])
+    await waitFor(() => {
+      expect(screen.getByLabelText(/amount \(inr\)/i)).toHaveValue("9200")
+    })
+  })
+
   it("VoiceNoteForm falls back to typed input cleanly and tags sentiment -1/0/1", async () => {
     const onSubmit = vi.fn(async () => {})
     render(<VoiceNoteForm onSubmitNote={onSubmit} />)

@@ -38,10 +38,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authAdapter])
 
   const lastUserIdRef = React.useRef<string | null>(null)
+  const switchingRef = React.useRef(false)
 
   React.useEffect(() => {
     void refreshProfile()
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (switchingRef.current) return
       const nextId = session?.user?.id ?? null
       if (event === "SIGNED_OUT" || nextId !== lastUserIdRef.current) {
         lastUserIdRef.current = nextId
@@ -63,17 +65,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithPassword = React.useCallback(
     async (email: string, password: string) => {
-      setLoading(true)
+      switchingRef.current = true
       setError(null)
       try {
         const profile = await authAdapter.signInWithPassword(email, password)
+        lastUserIdRef.current = profile.id
         setStaff(profile)
         setSessionEpoch((n) => n + 1)
       } catch (err) {
         setError(err instanceof Error ? err.message : "Sign-in failed")
         throw err
       } finally {
-        setLoading(false)
+        switchingRef.current = false
       }
     },
     [authAdapter],
@@ -81,17 +84,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInDemoRole = React.useCallback(
     async (role: AppRole) => {
-      setLoading(true)
+      switchingRef.current = true
       setError(null)
       try {
         const profile = await authAdapter.signInDemoRole(role)
+        lastUserIdRef.current = profile.id
         setStaff(profile)
         setSessionEpoch((n) => n + 1)
       } catch (err) {
         setError(err instanceof Error ? err.message : "Demo switch failed")
         throw err
       } finally {
-        setLoading(false)
+        switchingRef.current = false
       }
     },
     [authAdapter],

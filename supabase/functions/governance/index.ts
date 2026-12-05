@@ -1,6 +1,43 @@
 import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import { requireRole } from "../_shared/auth.ts";
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function validateConfigValue(key: string, value: unknown): string | null {
+  if (key === "default_missed_emis") {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 24) {
+      return "default_missed_emis must be an integer between 1 and 24";
+    }
+    return null;
+  }
+  if (key === "field_risk_threshold") {
+    if (typeof value !== "number" || value < 0 || value > 100) {
+      return "field_risk_threshold must be between 0 and 100";
+    }
+    return null;
+  }
+  if (key === "quiet_hours") {
+    if (typeof value !== "object" || value === null) return "quiet_hours must be an object";
+    const { start, end, tz } = value as { start?: unknown; end?: unknown; tz?: unknown };
+    if (typeof start !== "string" || !HHMM_RE.test(start) || typeof end !== "string" || !HHMM_RE.test(end)) {
+      return "quiet_hours start/end must use 24-hour HH:MM format";
+    }
+    if (tz !== undefined && (typeof tz !== "string" || !tz.trim())) {
+      return "quiet_hours tz must be a valid timezone string";
+    }
+    return null;
+  }
+  if (key === "nudge_caps") {
+    if (typeof value !== "object" || value === null) return "nudge_caps must be an object";
+    const { per_day, per_week } = value as { per_day?: unknown; per_week?: unknown };
+    if (typeof per_day !== "number" || typeof per_week !== "number" || per_day < 1 || per_week < per_day) {
+      return "nudge_caps require numeric per_day >= 1 and per_week >= per_day";
+    }
+    return null;
+  }
+  return null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
@@ -17,6 +54,9 @@ Deno.serve(async (req: Request) => {
       if (!key || value === undefined) {
         return jsonResponse({ error: "key and value required" }, 400);
       }
+      const validationError = validateConfigValue(key, value);
+      if (validationError) return jsonResponse({ error: validationError }, 400);
+
       const { data, error } = await gate.caller.admin
         .from("config")
         .update({ value, updated_by: gate.caller.userId, updated_at: new Date().toISOString() })

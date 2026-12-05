@@ -24,12 +24,13 @@ export function GovernancePage({
   const governanceAdapter = React.useMemo(() => injectedGov ?? createGovernanceAdapter(supabase), [injectedGov, supabase])
 
   const [configs, setConfigs] = React.useState<ConfigEntry[]>([])
-  const [defaultMissedEmis, setDefaultMissedEmis] = React.useState(3)
+  const [defaultMissedEmisInput, setDefaultMissedEmisInput] = React.useState("3")
   const [quietStart, setQuietStart] = React.useState("19:00")
   const [quietEnd, setQuietEnd] = React.useState("08:00")
   const [auditRows, setAuditRows] = React.useState<AuditLogSliceRow[]>([])
   const [chainIntact, setChainIntact] = React.useState(true)
   const [maskedCases, setMaskedCases] = React.useState<CaseSummaryRow[]>([])
+  const [saving, setSaving] = React.useState(false)
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
 
@@ -44,7 +45,7 @@ export function GovernancePage({
       setLoadError(null)
       setConfigs(cfgList)
       const defCfg = cfgList.find((c) => c.key === "default_missed_emis")
-      if (defCfg && typeof defCfg.value === "number") setDefaultMissedEmis(defCfg.value)
+      if (defCfg && typeof defCfg.value === "number") setDefaultMissedEmisInput(String(defCfg.value))
       const quietCfg = cfgList.find((c) => c.key === "quiet_hours")
       if (quietCfg && typeof quietCfg.value === "object" && quietCfg.value !== null) {
         const q = quietCfg.value as { start?: string; end?: string }
@@ -55,6 +56,8 @@ export function GovernancePage({
       setChainIntact(auditData.chainIntact)
       setMaskedCases(overview)
     } catch (err) {
+      setAuditRows([])
+      setMaskedCases([])
       setLoadError(err instanceof Error ? err.message : "Failed to load governance data")
     }
   }, [staff, governanceAdapter, casesAdapter])
@@ -67,12 +70,31 @@ export function GovernancePage({
 
   const savePolicyRules = async (e: React.FormEvent) => {
     e.preventDefault()
-    await governanceAdapter.updateConfig("default_missed_emis", defaultMissedEmis)
-    if (configs.some((c) => c.key === "quiet_hours")) {
-      await governanceAdapter.updateConfig("quiet_hours", { start: quietStart, end: quietEnd, tz: "Asia/Kolkata" })
+    const parsedEmis = Number(defaultMissedEmisInput)
+    if (!Number.isInteger(parsedEmis) || parsedEmis < 1 || parsedEmis > 24) {
+      setLoadError("Default Missed EMIs must be a whole number between 1 and 24.")
+      return
     }
-    setSaveMessage("Policy rules updated; Postgres triggers recomputed default flags and appended audit records.")
-    await loadAll()
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(quietStart) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(quietEnd)) {
+      setLoadError("Quiet hours must use valid 24-hour HH:MM format (e.g. 19:00 and 08:00).")
+      return
+    }
+
+    setSaving(true)
+    setSaveMessage(null)
+    setLoadError(null)
+    try {
+      await governanceAdapter.updateConfig("default_missed_emis", parsedEmis)
+      if (configs.some((c) => c.key === "quiet_hours")) {
+        await governanceAdapter.updateConfig("quiet_hours", { start: quietStart, end: quietEnd, tz: "Asia/Kolkata" })
+      }
+      setSaveMessage("Policy rules updated; Postgres triggers recomputed default flags and appended audit records.")
+      await loadAll()
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to save policy rules")
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -97,22 +119,22 @@ export function GovernancePage({
               aria-label="Default Missed EMIs Threshold"
               type="text"
               inputMode="numeric"
-              value={defaultMissedEmis}
-              onChange={(e) => setDefaultMissedEmis(Number(e.target.value.replace(/\D/g, "") || 1))}
+              value={defaultMissedEmisInput}
+              onChange={(e) => setDefaultMissedEmisInput(e.target.value.replace(/\D/g, ""))}
             />
           </label>
           <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.84rem" }}>
             <span>Quiet Hours Start (IST)</span>
-            <input type="text" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} />
+            <input type="text" pattern="^([01]\d|2[0-3]):[0-5]\d$" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} />
           </label>
           <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.84rem" }}>
             <span>Quiet Hours End (IST)</span>
-            <input type="text" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} />
+            <input type="text" pattern="^([01]\d|2[0-3]):[0-5]\d$" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} />
           </label>
         </div>
         <div>
-          <button type="submit" className="rq-btn rq-btn-primary">
-            Save Rules
+          <button type="submit" disabled={saving} className="rq-btn rq-btn-primary">
+            {saving ? "Saving..." : "Save Rules"}
           </button>
         </div>
       </form>

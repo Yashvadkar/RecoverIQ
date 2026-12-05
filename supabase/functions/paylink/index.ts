@@ -3,25 +3,27 @@ import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "http://127.0.0.1:54321";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const PAYLINK_SECRET = Deno.env.get("PAYLINK_HMAC_SECRET") ?? "recoveriq-local-dev-paylink-secret";
-const IS_PROD = Deno.env.get("DENO_ENV") === "production";
+const IS_LOCAL_HOST =
+  SUPABASE_URL.startsWith("http://127.0.0.1") ||
+  SUPABASE_URL.startsWith("http://localhost") ||
+  SUPABASE_URL.startsWith("http://kong");
+const PAYLINK_SECRET = Deno.env.get("PAYLINK_HMAC_SECRET") ?? (IS_LOCAL_HOST ? "recoveriq-local-dev-paylink-secret" : "");
 
-async function hmacHex(payload: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(PAYLINK_SECRET),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
 }
 
 async function verifyTokenOrDemo(caseParam: string, token: string): Promise<{ ok: boolean; isDemoSlug: boolean }> {
-  if (!IS_PROD && caseParam === "demo" && (token === "" || token === "demo")) {
+  if (IS_LOCAL_HOST && caseParam === "demo" && (token === "" || token === "demo")) {
     return { ok: true, isDemoSlug: true };
   }
+  if (!PAYLINK_SECRET) return { ok: false, isDemoSlug: false };
+
   const parts = token.split(".");
   if (parts.length !== 2) return { ok: false, isDemoSlug: false };
   const [expStr, sigHex] = parts;
@@ -29,8 +31,18 @@ async function verifyTokenOrDemo(caseParam: string, token: string): Promise<{ ok
   if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
     return { ok: false, isDemoSlug: false };
   }
-  const expected = await hmacHex(`${caseParam}:${expStr}`);
-  return { ok: expected === sigHex, isDemoSlug: false };
+  const sigBytes = hexToBytes(sigHex);
+  if (!sigBytes) return { ok: false, isDemoSlug: false };
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(PAYLINK_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const ok = await crypto.subtle.verify("HMAC", key, sigBytes, new TextEncoder().encode(`${caseParam}:${expStr}`));
+  return { ok, isDemoSlug: false };
 }
 
 Deno.serve(async (req: Request) => {
@@ -96,27 +108,37 @@ Deno.serve(async (req: Request) => {
 
       const actorProfileId = targetCase.assigned_agent_id ?? "11111111-1111-4111-8111-111111111101";
 
+      // Check existing idempotency replay before rejecting paid status
+      if (action === "confirm_payment" && typeof body.idempotencyKey === "string" && body.idempotencyKey) {
+        const { error: claimErr } = await admin.from("payment_events").insert({
+          gateway_event_id: body.idempotencyKey,
+          payload: { status: "processing", caseId: targetCase.id },
+        });
+        if (claimErr?.code === "23505") {
+          const { data: existingEvent } = await admin
+            .from("payment_events")
+            .select("payload")
+            .eq("gateway_event_id", body.idempotencyKey)
+            .maybeSingle();
+          return jsonResponse({ idempotentReplay: true, receipt: existingEvent?.payload ?? null });
+        }
+        if (claimErr) return jsonResponse({ error: claimErr.message }, 400);
+      }
+
+      // Guard terminal settled/closed cases against post-paid mutations
+      if (targetCase.status === "paid" || targetCase.status === "closed") {
+        return jsonResponse({ error: "Case is already paid or closed" }, 409);
+      }
+
       if (action === "confirm_payment") {
         const amount = Number(body.amount);
         const method = typeof body.method === "string" ? body.method : "upi_intent";
         const idempotencyKey = typeof body.idempotencyKey === "string" && body.idempotencyKey
           ? body.idempotencyKey
-          : `evt_${targetCase.id}_${Date.now()}`;
+          : `evt_${targetCase.id}_${crypto.randomUUID()}`;
 
         if (!Number.isFinite(amount) || amount <= 0 || amount > Number(targetCase.overdue_amount)) {
           return jsonResponse({ error: "Amount must be > 0 and <= overdue_amount" }, 400);
-        }
-
-        const { data: existingEvent } = await admin
-          .from("payment_events")
-          .select("gateway_event_id, payload")
-          .eq("gateway_event_id", idempotencyKey)
-          .maybeSingle();
-        if (existingEvent) {
-          return jsonResponse({
-            idempotentReplay: true,
-            receipt: existingEvent.payload,
-          });
         }
 
         const orderId = `ord_${crypto.randomUUID().slice(0, 12)}`;
@@ -157,7 +179,7 @@ Deno.serve(async (req: Request) => {
           caseStatus: nextStatus,
         };
 
-        await admin.from("payment_events").insert({
+        await admin.from("payment_events").upsert({
           gateway_event_id: idempotencyKey,
           payload: receipt,
           processed_at: confirmedAt,

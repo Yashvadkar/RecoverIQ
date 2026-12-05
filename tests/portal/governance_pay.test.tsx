@@ -179,5 +179,37 @@ describe("Task 8: Region Sentiment, Governance & Public PayLink", () => {
     fireEvent.click(screen.getByRole("button", { name: /pay overdue now/i }))
     expect(await screen.findByText(/pay_gw_9038/)).toBeInTheDocument()
     expect(screen.getByText(/Gateway-Confirmed Receipt Seal/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /pay overdue now/i })).not.toBeInTheDocument()
+  })
+
+  it("PublicPayPage disables/hides self-cure forms when case status is already paid and labels all inputs", async () => {
+    const paidAdapter: PayLinkAdapter = {
+      fetchPublicCaseSummary: vi.fn(async () => ({
+        caseId: "c-paid",
+        accountMasked: "XXXX9214",
+        borrowerMaskedName: "B***** M****",
+        city: "Ahmedabad",
+        state: "Gujarat",
+        overdueAmount: 11000,
+        overdueSince: "2026-11-20",
+        missedEmis: 1,
+        status: "paid",
+      })),
+      submitDemoPaymentConfirmation: vi.fn(),
+      submitBorrowerPtp: vi.fn(),
+      submitBorrowerHardship: vi.fn(),
+    } as unknown as PayLinkAdapter
+
+    render(
+      <MemoryRouter initialEntries={["/pay/c-paid?t=ok"]}>
+        <Routes>
+          <Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={paidAdapter} />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(/already settled/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /pay overdue now/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /lock promise-to-pay/i })).not.toBeInTheDocument()
   })
 })

@@ -22,6 +22,7 @@ export function RegionSentimentPage({
   const [agents, setAgents] = React.useState<BranchAgentSummary[]>([])
   const [proposals, setProposals] = React.useState<WeightProposalRow[]>([])
   const [feedback, setFeedback] = React.useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
 
   const loadData = React.useCallback(async () => {
     if (!staff) return
@@ -31,11 +32,15 @@ export function RegionSentimentPage({
         governanceAdapter.fetchBranchOverview(),
         governanceAdapter.fetchWeightProposals(),
       ])
+      setErrorMsg(null)
       setSentimentRows(sent)
       setAgents([...branch.agents].sort((a, b) => b.recoveryScore - a.recoveryScore))
       setProposals(propsList)
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Failed to load regional metrics")
+      setSentimentRows([])
+      setAgents([])
+      setProposals([])
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load regional metrics")
     }
   }, [staff, governanceAdapter])
 
@@ -55,6 +60,7 @@ export function RegionSentimentPage({
       </div>
 
       {feedback ? <div className="rq-pill rq-pill-good">{feedback}</div> : null}
+      {errorMsg ? <div role="alert" className="rq-pill rq-pill-bad">{errorMsg}</div> : null}
 
       {/* Kelder-style City & State Sentiment Bento */}
       <section aria-label="City and State Sentiment" className="rq-bento">
