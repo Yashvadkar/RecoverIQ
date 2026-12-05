@@ -1,10 +1,13 @@
-import TealTreasuryLanding from "./components/RecoverIQLanding"
+import RecoverIQLanding from "./components/RecoverIQLanding"
+
+const PORTAL_URL = import.meta.env.VITE_PORTAL_URL || "http://localhost:5174"
 
 export default function App() {
   return (
-    <TealTreasuryLanding
+    <RecoverIQLanding
       brand="RecoverIQ"
       palette="teal"
+      portalUrl={PORTAL_URL}
       fund="Retail & MSME Overdue Portfolio · PS-001"
       nav={{
         products: [
@@ -17,14 +20,14 @@ export default function App() {
           { label: "Architecture", href: "#resources" },
           { label: "FAQ", href: "#faq" },
         ],
-        login: { label: "Case Worklist", href: "#dashboard" },
+        login: { label: "Staff Login", href: `${PORTAL_URL}/login` },
         cta: { label: "Request Pilot", href: "#get-started" },
       }}
       hero={{
         title: "Every overdue case,\n*one* intelligent trail",
         text: "RecoverIQ converts overdue-account data and field activity into AI-prioritized risk queues, coordinated field & digital self-cure actions, and auditable recovery for Banks and NBFCs.",
         primary: { label: "Request pilot", href: "#get-started" },
-        secondary: { label: "Explore platform", href: "#features" },
+        secondary: { label: "Borrower Pay Demo", href: `${PORTAL_URL}/pay/demo` },
       }}
       accounts={[
         { id: "field", name: "Field Recovery", kind: "High-Risk · DPD 60+ · Pin-code routed", balance: 28450000 },
@@ -33,8 +36,8 @@ export default function App() {
       ]}
       activity={[
         { id: "r1", date: "Nov 28", text: "Gateway PayLink settled · Case #RIQ-4092", account: "Digital Self-Cure", amount: 185000, status: "Settled" },
-        { id: "r2", date: "Nov 28", text: "GPS field visit check-in · Zone 4 (Mumbai)", account: "Field Recovery", amount: 420000, status: "Settled" },
-        { id: "r3", date: "Nov 27", text: "Broken Promise-to-Pay auto-escalated to L1 Mgr", account: "Field Recovery", amount: -310000, status: "Pending" },
+        { id: "r2", date: "Nov 28", text: "GPS field visit check-in · Pune Shivajinagar", account: "Field Recovery", amount: 420000, status: "Settled" },
+        { id: "r3", date: "Nov 27", text: "Broken Promise-to-Pay escalated to L2 Branch", account: "Field Recovery", amount: -310000, status: "Pending" },
         { id: "r4", date: "Nov 27", text: "Marathi voice note transcribed · PTP Dec 2", account: "Field Recovery", amount: 95000, status: "Scheduled" },
         { id: "r5", date: "Nov 26", text: "Batch #Q5-204 deduplicated (1,240 accounts)", account: "Digital Self-Cure", amount: 1250000, status: "Settled" },
       ]}
@@ -44,7 +47,7 @@ export default function App() {
         stats: [
           { value: 1, label: "Shared case record per account (zero duplicates)" },
           { value: 100, suffix: "%", label: "Gateway-confirmed payment posting" },
-          { value: 4, label: "Role-based views: Borrower, Agent, Manager, Exec" },
+          { value: 4, label: "Role-based views: Agent, L2, L1, Executive" },
         ],
       }}
       features={{
@@ -71,7 +74,7 @@ export default function App() {
         items: [
           { title: "Case Deduplication", text: "One shared record per account" },
           { title: "GPS & Offline Sync", text: "Weak-signal safe check-ins" },
-          { title: "Quiet Hours & Caps", text: "Fair-practice rules enforced" },
+          { title: "Quiet Hours & Caps", text: "19:00-08:00 IST enforced" },
           { title: "Default Rules", text: "Configurable missed-EMI flags" },
         ],
       }}
@@ -81,13 +84,13 @@ export default function App() {
         unit: "Recovery-as-a-Platform for Banks & NBFCs",
         intro: "Tiered licensing & enterprise integrations with zero operational silos:",
         items: [
-          "Least-privilege RBAC across Borrower, Agent, Manager & Executive views",
+          "Least-privilege RBAC across Agent, L2 Manager, L1 Manager & Executive views",
           "On-spot capture & payment links marked paid only after gateway confirmation",
           "Explainable AI learning loop feeding outcomes back into next-best actions",
         ],
         addon: {
-          title: "System Architecture: React + Vite + TS · Express + TS · Supabase PostgreSQL",
-          text: "Built on a modular web architecture with shared TypeScript contracts for status, roles, and case state—ensuring consistent, auditable records across every channel.",
+          title: "System Architecture: React + Vite + TS · Supabase PostgreSQL + Edge Functions",
+          text: "Built on a modular dual-app architecture with Postgres 17 RLS, hash-chained audit logs, and shared TypeScript contracts across every recovery track.",
         },
         annual: 1800,
         note: "Designed by Team Aether (Shubham Honyalkar, Purab Bandathe, Kunal Jadhav, Yash Vadkar) for Quasar 5.0.",
@@ -107,7 +110,7 @@ export default function App() {
           },
           {
             q: "What happens when a field agent has weak or no internet connectivity?",
-            a: "The mobile-first agent worklist caches case history, call/visit logs, GPS check-ins, and borrower statements locally and syncs safely when connectivity returns.",
+            a: "The mobile-first agent worklist caches case history, call/visit logs, GPS check-ins, and borrower statements locally in IndexedDB and syncs safely when connectivity returns.",
           },
           {
             q: "How does multilingual Borrower Note Capture and City/State Sentiment work?",
@@ -115,7 +118,7 @@ export default function App() {
           },
           {
             q: "How are compliance, quiet hours, and customer privacy enforced?",
-            a: "Every action is logged in an immutable audit trail. Digital nudges enforce frequency caps and quiet hours, and role-based access (Agent, L1/L2 Manager, Executive) masks sensitive customer data.",
+            a: "Every action is logged in a SHA-256 hash-chained audit trail. Digital nudges enforce frequency caps and RBI 19:00-08:00 IST quiet hours, and RLS policies mask sensitive customer PII for L1 managers and executives.",
           },
           {
             q: "How does RecoverIQ compare to Credgenics, DPDzero, or Nucleus Software?",
@@ -131,7 +134,7 @@ export default function App() {
       }}
       operating={{
         title: "Modular, auditable\n*shared-record* stack",
-        text: "React + TypeScript + Vite frontend, Express + TypeScript application API, and Supabase PostgreSQL with shared type contracts—engineered for security, RBAC, and zero-fragmentation scale.",
+        text: "React + TypeScript + Vite apps backed by Supabase PostgreSQL 17 RLS, immutable SHA-256 audit chains, and shared TypeScript contracts across every recovery track.",
         link: { label: "Explore system & market landscape", href: "#resources" },
       }}
       resources={{
@@ -145,12 +148,43 @@ export default function App() {
       }}
       footer={{
         columns: [
-          { title: "Platform", links: [{ label: "Live Console", href: "#dashboard" }, { label: "Core Pillars", href: "#features" }, { label: "Compliance Scale", href: "#coverage" }] },
-          { title: "Roles", links: [{ label: "Borrower Portal", href: "#features" }, { label: "Field Agent App", href: "#features" }, { label: "Manager & Exec", href: "#features" }] },
-          { title: "Team Aether", links: [{ label: "Shubham Honyalkar", href: "#resources" }, { label: "Purab Bandathe", href: "#resources" }, { label: "Kunal Jadhav", href: "#resources" }, { label: "Yash Vadkar", href: "#resources" }] },
-          { title: "Quasar 5.0", links: [{ label: "PS-001 · FinTech", href: "#faq" }, { label: "VPPCOE & VA", href: "#resources" }, { label: "Business Model", href: "#pricing" }] },
+          {
+            title: "Platform",
+            links: [
+              { label: "Staff Portal", href: `${PORTAL_URL}/login` },
+              { label: "Borrower Pay Demo", href: `${PORTAL_URL}/pay/demo` },
+              { label: "Core Pillars", href: "#features" },
+              { label: "Compliance Scale", href: "#coverage" },
+            ],
+          },
+          {
+            title: "Roles",
+            links: [
+              { label: "Field Agent App", href: `${PORTAL_URL}/login` },
+              { label: "L2 Branch Manager", href: `${PORTAL_URL}/login` },
+              { label: "L1 Regional Head", href: `${PORTAL_URL}/login` },
+              { label: "Executive Audit", href: `${PORTAL_URL}/login` },
+            ],
+          },
+          {
+            title: "Team Aether",
+            links: [
+              { label: "Shubham Honyalkar", href: "#resources" },
+              { label: "Purab Bandathe", href: "#resources" },
+              { label: "Kunal Jadhav", href: "#resources" },
+              { label: "Yash Vadkar", href: "#resources" },
+            ],
+          },
+          {
+            title: "Quasar 5.0",
+            links: [
+              { label: "PS-001 · FinTech", href: "#faq" },
+              { label: "VPPCOE & VA", href: "#resources" },
+              { label: "Business Model", href: "#pricing" },
+            ],
+          },
         ],
-        legal: "RecoverIQ — Built by Team Aether for Quasar 5.0 Hackathon (Vasantdada Patil Pratishthan's College of Engineering & Visual Arts). Frontend interactive prototype with simulated portfolio data.",
+        legal: "RecoverIQ — Built by Team Aether for Quasar 5.0 Hackathon (Vasantdada Patil Pratishthan's College of Engineering & Visual Arts). Public showcase uses simulated portfolio metrics; staff operations run in the RecoverIQ Portal.",
       }}
     />
   )

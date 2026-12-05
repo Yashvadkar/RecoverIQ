@@ -21,8 +21,6 @@
 import * as React from "react"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { BackendConfigBar, CasesPanel, FollowUpsPanel } from "./RecoverCasesConsole"
-import { loadConnectionConfig, type BackendConnectionConfig } from "../services/recoveryCasesApi"
 
 export type TtlLink = { label: string; href?: string }
 
@@ -100,6 +98,7 @@ export type TtlPaletteInput = {
 }
 
 export interface TealTreasuryLandingProps {
+  portalUrl?: string
   /** Wordmark in the nav, the dashboard and the footer. */
   brand?: string
   /** Replaces the drawn vault mark beside the wordmark. */
@@ -703,6 +702,7 @@ const RANGES = [
 const RANGE_SERIES = RANGES.map((r) => series(r.seed, 36, r.vol, r.drift))
 
 function Dashboard(props: {
+  portalUrl?: string
   brand: string
   fund: string
   accounts: TtlAccount[]
@@ -713,9 +713,6 @@ function Dashboard(props: {
 }) {
   const { accounts, activity, colors, reduced } = props
   const [view, setView] = React.useState("overview" as View)
-  const [conn, setConn] = React.useState<BackendConnectionConfig>(() => loadConnectionConfig())
-  const [apiSource, setApiSource] = React.useState<"live" | "sandbox">("sandbox")
-  const [showConn, setShowConn] = React.useState(false)
   const [range, setRange] = React.useState(0)
   const [focus, setFocus] = React.useState("" as string)
   const [from, setFrom] = React.useState(accounts[1]?.id ?? accounts[0]?.id ?? "")
@@ -822,16 +819,10 @@ function Dashboard(props: {
           <span aria-hidden="true">/</span>
           <b>{props.fund}</b>
           <span className="ttl-live">
-            <i /> {apiSource === "live" ? "Live API" : "Contract Sync"}
+            <i /> Simulated Portfolio
           </span>
         </div>
-        <BackendConfigBar
-          conn={conn}
-          source={apiSource}
-          open={showConn}
-          onToggle={() => setShowConn((o) => !o)}
-          onChange={(next) => setConn(next)}
-        />
+
         <div className="ttl-tabs-sm" role="tablist" aria-label="Dashboard views">
           {navItems.map((n) => (
             <button key={n.id} type="button" role="tab" aria-selected={view === n.id} onClick={() => (n.id === "move" ? startMove() : setView(n.id))}>
@@ -842,9 +833,9 @@ function Dashboard(props: {
 
         <div className="ttl-view" key={view}>
           {view === "cases" ? (
-            <CasesPanel conn={conn} onSourceChange={setApiSource} />
+            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Simulated Recovery Cases</h3><p className="ttl-k">Switch to Staff Portal for live Supabase RLS worklists.</p></div><a className="ttl-btn ttl-btn-dark" href={(props.portalUrl || "http://localhost:5174") + "/login"}>Open Staff Portal</a></div>
           ) : view === "followups" ? (
-            <FollowUpsPanel conn={conn} onSourceChange={setApiSource} />
+            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Compliance & Follow-ups</h3><p className="ttl-k">RBI 19:00-08:00 IST quiet hours & frequency caps active.</p></div><a className="ttl-btn ttl-btn-dark" href={(props.portalUrl || "http://localhost:5174") + "/pay/demo"}>Open Borrower Pay Demo</a></div>
           ) : view === "overview" ? (
             <>
               <div className="ttl-ov-head">
@@ -1755,6 +1746,7 @@ function ResourceArt({ art, i, uid }: { art: TtlResourceArt; i: number; uid: str
 
 export default function TealTreasuryLanding({
   brand = "Vaultline",
+  portalUrl,
   logo,
   nav = DEFAULT_NAV,
   hero = {},
@@ -2028,7 +2020,7 @@ export default function TealTreasuryLanding({
           <h2 className="visually-hidden">Interactive Recovery Console</h2>
           <div className="ttl-device">
             <div className="ttl-device-bezel">
-              <Dashboard brand={brand} fund={fund} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
+              <Dashboard brand={brand} fund={fund} portalUrl={portalUrl} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
             </div>
           </div>
           <div className="ttl-floats" aria-live="polite">
