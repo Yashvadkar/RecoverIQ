@@ -36,6 +36,19 @@ if (typeof window !== "undefined") {
       disconnect() {}
     } as unknown as typeof ResizeObserver
   }
+  const OrigRequest = globalThis.Request
+  if (typeof OrigRequest === "function") {
+    globalThis.Request = class extends OrigRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        if (init && "signal" in init) {
+          const { signal: _s, ...rest } = init
+          super(input, rest)
+        } else {
+          super(input, init)
+        }
+      }
+    } as typeof Request
+  }
 }
 
 afterEach(() => {
