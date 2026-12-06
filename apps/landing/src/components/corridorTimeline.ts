@@ -1,0 +1,373 @@
+import type { gsap as GsapType } from "gsap"
+import type { ScrollTrigger as ScrollTriggerType } from "gsap/ScrollTrigger"
+
+export interface StationMeta {
+  id: string
+  label: string
+  beats?: number
+}
+
+export interface StationSlice {
+  id: string
+  index: number
+  startProgress: number
+  dwellStartProgress: number
+  dwellEndProgress: number
+  endProgress: number
+  dwellCenterProgress: number
+  beatCenters: number[]
+}
+
+export interface CorridorLayout {
+  totalScrollPx: number
+  slices: StationSlice[]
+  snapTargets: number[]
+}
+
+export interface CorridorTimelineOptions {
+  gsap: typeof GsapType
+  ScrollTrigger: typeof ScrollTriggerType
+  runway: HTMLElement
+  viewport: HTMLElement
+  stations: HTMLElement[]
+  gridEl: HTMLElement | null
+  progressEl: HTMLElement | null
+  onStationChange: (activeId: string, progress: number) => void
+  onFeatureBeatChange: (beat: number) => void
+  onDialProgress: (progress: number) => void
+}
+
+export interface CorridorController {
+  slices: StationSlice[]
+  scrollToStation: (rawId: string, behavior?: ScrollBehavior) => boolean
+  refresh: () => void
+  destroy: () => void
+}
+
+export const CORRIDOR_STATION_CATALOG: readonly StationMeta[] = [
+  { id: "hero-entry", label: "Overview" },
+  { id: "console-stage", label: "Console" },
+  { id: "benefits", label: "Why" },
+  { id: "pillars", label: "Pillars", beats: 3 },
+  { id: "architecture-previews", label: "Simulator" },
+  { id: "coverage", label: "Compliance" },
+  { id: "pricing", label: "Model" },
+  { id: "faq", label: "FAQ" },
+  { id: "cta", label: "Pilot" },
+  { id: "operating", label: "Stack" },
+  { id: "resources", label: "Briefs" },
+  { id: "footer", label: "Footer" },
+] as const
+
+const ANCHOR_ALIAS_MAP: Record<string, string> = {
+  "": "hero-entry",
+  top: "hero-entry",
+  dashboard: "hero-entry",
+  "hero-entry": "hero-entry",
+  console: "console-stage",
+  "console-stage": "console-stage",
+  benefits: "benefits",
+  features: "pillars",
+  pillars: "pillars",
+  previews: "architecture-previews",
+  "architecture-previews": "architecture-previews",
+  coverage: "coverage",
+  pricing: "pricing",
+  faq: "faq",
+  "get-started": "cta",
+  cta: "cta",
+  operating: "operating",
+  resources: "resources",
+  footer: "footer",
+}
+
+const RUNWAY_PX_PER_UNIT = 950
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
+
+/** Normalizes hash anchors (including legacy `data-sec` links) to canonical `data-station` keys. */
+export function resolveStationKey(rawId: string): string {
+  const cleaned = rawId.trim().replace(/^#/, "").toLowerCase()
+  return ANCHOR_ALIAS_MAP[cleaned] ?? cleaned
+}
+
+/** Computes normalized `[0..1]` Z-approach, dwell, exit, beat stops, and snap targets for mounted stations. */
+export function computeCorridorLayout(mountedIds: string[]): CorridorLayout {
+  const mountedSet = new Set(mountedIds.filter(Boolean))
+  const ordered = CORRIDOR_STATION_CATALOG.filter((item) => mountedSet.has(item.id))
+
+  if (ordered.length === 0) {
+    return { totalScrollPx: 0, slices: [], snapTargets: [] }
+  }
+
+  if (ordered.length === 1) {
+    const only = ordered[0]
+    const slice: StationSlice = {
+      id: only.id,
+      index: 0,
+      startProgress: 0,
+      dwellStartProgress: 0,
+      dwellEndProgress: 1,
+      endProgress: 1,
+      dwellCenterProgress: 0,
+      beatCenters: only.beats && only.beats > 1 ? [0.2, 0.5, 0.8] : [],
+    }
+    return { totalScrollPx: RUNWAY_PX_PER_UNIT, slices: [slice], snapTargets: [0] }
+  }
+
+  const weights = ordered.map((s) => (s.beats && s.beats > 1 ? 1.8 : 1.0))
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0)
+  const totalScrollPx = Math.round(totalWeight * RUNWAY_PX_PER_UNIT)
+
+  let cursor = 0
+  const slices: StationSlice[] = ordered.map((meta, index) => {
+    const span = weights[index] / totalWeight
+    const baseStart = cursor
+    const baseEnd = cursor + span
+    cursor = baseEnd
+
+    const bleed = Math.min(span * 0.16, 0.014)
+    const isFirst = index === 0
+    const isLast = index === ordered.length - 1
+
+    const startProgress = isFirst ? 0 : clamp01(baseStart - bleed)
+    const endProgress = isLast ? 1 : clamp01(baseEnd + bleed)
+    const effSpan = Math.max(0.0001, endProgress - startProgress)
+
+    const dwellStartProgress = isFirst ? 0 : clamp01(startProgress + effSpan * (isLast ? 0.34 : 0.26))
+    const dwellEndProgress = isLast ? 1 : clamp01(endProgress - effSpan * (isFirst ? 0.34 : 0.26))
+    const dwellCenterProgress = isFirst
+      ? 0
+      : isLast
+        ? clamp01((dwellStartProgress + 1) / 2)
+        : clamp01((dwellStartProgress + dwellEndProgress) / 2)
+
+    const beatCenters: number[] = []
+    if (meta.beats && meta.beats > 1) {
+      const dwellSpan = Math.max(0.0001, dwellEndProgress - dwellStartProgress)
+      for (let b = 0; b < meta.beats; b++) {
+        const t = 0.16 + (0.68 * b) / (meta.beats - 1)
+        beatCenters.push(clamp01(dwellStartProgress + dwellSpan * t))
+      }
+    }
+
+    return {
+      id: meta.id,
+      index,
+      startProgress,
+      dwellStartProgress,
+      dwellEndProgress,
+      endProgress,
+      dwellCenterProgress,
+      beatCenters,
+    }
+  })
+
+  const snapTargets: number[] = []
+  slices.forEach((slice, idx) => {
+    if (idx === 0) {
+      snapTargets.push(0)
+      return
+    }
+    if (idx === slices.length - 1) {
+      snapTargets.push(1)
+      return
+    }
+    if (slice.beatCenters.length > 0) {
+      snapTargets.push(...slice.beatCenters)
+      return
+    }
+    snapTargets.push(slice.dwellCenterProgress)
+  })
+
+  return { totalScrollPx, slices, snapTargets }
+}
+
+/** Resolves whichever station is active in Z=0 dwell (or nearest during brief cross-fades). */
+export function findActiveStationIndex(slices: StationSlice[], progress: number): number {
+  if (slices.length === 0) return -1
+  const p = clamp01(progress)
+  if (p <= 0) return 0
+  if (p >= 1) return slices.length - 1
+
+  for (const slice of slices) {
+    if (p >= slice.dwellStartProgress && p <= slice.dwellEndProgress) {
+      return slice.index
+    }
+  }
+
+  let bestIdx = 0
+  let bestDist = Infinity
+  for (const slice of slices) {
+    const d = Math.abs(p - slice.dwellCenterProgress)
+    if (d < bestDist) {
+      bestDist = d
+      bestIdx = slice.index
+    }
+  }
+  return bestIdx
+}
+
+/** Maps corridor progress inside the `pillars` dwell plateau to feature scene index `0..beatCount-1`. */
+export function findActiveFeatureBeat(
+  slice: StationSlice | undefined,
+  progress: number,
+  beatCount = 3,
+): number {
+  if (!slice || beatCount <= 1) return 0
+  const span = Math.max(0.0001, slice.dwellEndProgress - slice.dwellStartProgress)
+  const localT = clamp01((progress - slice.dwellStartProgress) / span)
+  return Math.min(beatCount - 1, Math.max(0, Math.floor(localT * beatCount)))
+}
+
+/** Builds the pinned GSAP + ScrollTrigger Z-corridor controller across mounted stations. */
+export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): CorridorController {
+  const { gsap, ScrollTrigger, runway, viewport, stations, gridEl, progressEl } = opts
+  const mountedIds = stations.map((el) => el.dataset.station ?? "").filter(Boolean)
+  const layout = computeCorridorLayout(mountedIds)
+
+  const sliceById = new Map(layout.slices.map((s) => [s.id, s]))
+  const orderedEls = layout.slices
+    .map((s) => stations.find((el) => el.dataset.station === s.id))
+    .filter((el): el is HTMLElement => Boolean(el))
+
+  let currentActiveId = layout.slices[0]?.id ?? "hero-entry"
+  let currentBeat = 0
+
+  const syncStationInteractivity = (activeId: string) => {
+    orderedEls.forEach((el) => {
+      const isActive = el.dataset.station === activeId
+      el.style.pointerEvents = isActive ? "auto" : "none"
+      if (isActive) {
+        el.dataset.active = "true"
+        el.removeAttribute("aria-hidden")
+      } else {
+        delete el.dataset.active
+        el.setAttribute("aria-hidden", "true")
+      }
+    })
+  }
+
+  const tl = gsap.timeline({ paused: true })
+  // Anchor total duration at exactly 1.0 so ScrollTrigger fractions match computeCorridorLayout.
+  tl.to({}, { duration: 1 }, 0)
+
+  if (gridEl) {
+    tl.fromTo(gridEl, { backgroundPositionY: "0px" }, { backgroundPositionY: "360px", ease: "none", duration: 1 }, 0)
+  }
+  if (progressEl) {
+    tl.fromTo(progressEl, { scaleX: 0 }, { scaleX: 1, ease: "none", duration: 1 }, 0)
+  }
+
+  orderedEls.forEach((el, idx) => {
+    const slice = sliceById.get(el.dataset.station ?? "")
+    if (!slice) return
+    const isFirst = idx === 0
+    const isLast = idx === orderedEls.length - 1
+
+    if (isFirst) {
+      gsap.set(el, { z: 0, scale: 1, opacity: 1, filter: "blur(0px)" })
+    } else {
+      gsap.set(el, { z: -780, scale: 0.62, opacity: 0, filter: "blur(5px)" })
+      const approachDur = Math.max(0.005, slice.dwellStartProgress - slice.startProgress)
+      tl.fromTo(
+        el,
+        { z: isLast ? -620 : -780, scale: isLast ? 0.72 : 0.62, opacity: 0, filter: isLast ? "blur(4px)" : "blur(5px)" },
+        { z: 0, scale: 1, opacity: 1, filter: "blur(0px)", ease: "power2.out", duration: approachDur, immediateRender: false },
+        slice.startProgress,
+      )
+    }
+
+    if (!isLast) {
+      const exitDur = Math.max(0.005, slice.endProgress - slice.dwellEndProgress)
+      tl.to(
+        el,
+        { z: 340, scale: 1.12, opacity: 0, filter: "blur(0px)", ease: "power2.in", duration: exitDur, immediateRender: false },
+        slice.dwellEndProgress,
+      )
+    }
+  })
+
+  syncStationInteractivity(currentActiveId)
+  opts.onStationChange(currentActiveId, 0)
+
+  const pillarsSlice = sliceById.get("pillars")
+  const opSlice = sliceById.get("operating")
+
+  const trigger = ScrollTrigger.create({
+    trigger: runway,
+    pin: viewport,
+    start: "top 64px",
+    end: `+=${Math.max(900, layout.totalScrollPx)}`,
+    scrub: 0.35,
+    anticipatePin: 1,
+    animation: tl,
+    snap:
+      layout.snapTargets.length > 1
+        ? {
+            snapTo: (value: number) => {
+              if (value <= 0.01) return 0
+              if (value >= 0.99) return 1
+              return gsap.utils.snap(layout.snapTargets, value)
+            },
+            duration: { min: 0.2, max: 0.45 },
+            delay: 0.12,
+            ease: "power2.out",
+          }
+        : undefined,
+    onUpdate: (self) => {
+      const p = self.progress
+      const activeIdx = findActiveStationIndex(layout.slices, p)
+      const activeSlice = layout.slices[activeIdx]
+      const activeId = activeSlice?.id ?? currentActiveId
+
+      if (activeId !== currentActiveId) {
+        currentActiveId = activeId
+        syncStationInteractivity(activeId)
+      }
+      opts.onStationChange(activeId, p)
+
+      if (pillarsSlice && p >= pillarsSlice.startProgress && p <= pillarsSlice.endProgress) {
+        const beat = findActiveFeatureBeat(pillarsSlice, p, 3)
+        if (beat !== currentBeat) {
+          currentBeat = beat
+          opts.onFeatureBeatChange(beat)
+        }
+      }
+
+      if (opSlice) {
+        const localOp = clamp01((p - opSlice.startProgress) / Math.max(0.001, opSlice.endProgress - opSlice.startProgress))
+        opts.onDialProgress(localOp)
+      }
+    },
+  })
+
+  const scrollToStation = (rawId: string, behavior: ScrollBehavior = "smooth"): boolean => {
+    const resolved = resolveStationKey(rawId)
+    const slice = sliceById.get(resolved)
+    if (!slice) return false
+
+    const targetProgress =
+      slice.index === 0 ? 0 : slice.index === layout.slices.length - 1 ? 1 : slice.dwellCenterProgress
+    const targetY = trigger.start + targetProgress * (trigger.end - trigger.start)
+    window.scrollTo({ top: Math.round(targetY), behavior })
+    return true
+  }
+
+  return {
+    slices: layout.slices,
+    scrollToStation,
+    refresh: () => trigger.refresh(),
+    destroy: () => {
+      trigger.kill()
+      tl.kill()
+      orderedEls.forEach((el) => {
+        el.style.pointerEvents = ""
+        el.style.transform = ""
+        el.style.opacity = ""
+        el.style.filter = ""
+        el.removeAttribute("aria-hidden")
+        delete el.dataset.active
+      })
+    },
+  }
+}
