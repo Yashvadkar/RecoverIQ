@@ -24,6 +24,13 @@ import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { EscalationMeterSection } from "./EscalationMeterSection"
 import { HalftoneSentimentCard } from "./HalftoneSentimentCard"
 import { AuditLatticePreview } from "./AuditLatticePreview"
+import { WaypointRail } from "./WaypointRail"
+import {
+  CORRIDOR_STATION_CATALOG,
+  buildCorridorMasterTimeline,
+  resolveStationKey,
+  type CorridorController,
+} from "./corridorTimeline"
 
 export type TtlLink = { label: string; href?: string }
 
@@ -474,7 +481,9 @@ function resolvePalette(p?: TtlPaletteName | TtlPaletteInput): TtlPalette {
 const useIso = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect
 
 function useReduced() {
-  const [reduced, setReduced] = React.useState(false)
+  const [reduced, setReduced] = React.useState(() =>
+    typeof window !== "undefined" ? Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) : false,
+  )
   React.useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
     const on = () => setReduced(mq.matches)
@@ -483,6 +492,20 @@ function useReduced() {
     return () => mq.removeEventListener("change", on)
   }, [])
   return reduced
+}
+
+function useWide() {
+  const [wide, setWide] = React.useState(() =>
+    typeof window !== "undefined" ? Boolean(window.matchMedia?.("(min-width: 900px)").matches) : false,
+  )
+  React.useEffect(() => {
+    const mq = window.matchMedia("(min-width: 900px)")
+    const on = () => setWide(mq.matches)
+    on()
+    mq.addEventListener("change", on)
+    return () => mq.removeEventListener("change", on)
+  }, [])
+  return wide
 }
 
 /** Eases every number in `target` toward its new value; lands at once under reduced motion. */
@@ -1325,77 +1348,84 @@ function Scene({ i, active, reduced, accounts, colors }: { i: number; active: bo
 
 const DOTS = 500
 
-function Coverage({ title, limit, perBank, items, reduced }: { title: string; limit: number; perBank: number; items: TtlCoverageItem[]; reduced: boolean }) {
+function Coverage({ title, limit, perBank, items, reduced, stationActive }: { title: string; limit: number; perBank: number; items: TtlCoverageItem[]; reduced: boolean; stationActive?: boolean }) {
   const min = perBank
   const max = limit * 2
   const [deposit, setDeposit] = React.useState(clamp(40e6, min, max))
+  const [latched, setLatched] = React.useState(false)
+  React.useEffect(() => {
+    if (stationActive) setLatched(true)
+  }, [stationActive])
   const ref = React.useRef(null as HTMLDivElement | null)
   const seen = useSeen(ref)
-  const c = coverageOf(seen ? deposit : 0, perBank, limit)
+  const active = stationActive !== undefined ? latched : seen
+  const c = coverageOf(active ? deposit : 0, perBank, limit)
   const lit = Math.round((c.covered / limit) * DOTS)
   const shown = useTween([c.covered * 0.62, Math.max(1, Math.round(c.banks * 0.35)), c.covered * 0.18], reduced, 700)
   const pos = positionOf(deposit, min, max)
   return (
-    <section className="ttl-sec ttl-cov" data-sec="coverage">
-      <div className="ttl-wrap">
-        <h2 className="ttl-h2 ttl-cov-title" data-ttl-rise>
-          <Marked text={title} />
-        </h2>
-        <div className="ttl-cov-items">
-          {items.map((it, i) => (
-            <div key={it.title} className="ttl-cov-item" data-ttl-rise>
-              <span className="ttl-cov-ic">
-                <Icon d={[I.network, I.vault, I.wire, I.shield][i % 4]} size={20} stroke={1.4} />
-              </span>
-              <b>{it.title}</b>
-              <small>{it.text}</small>
-            </div>
-          ))}
-        </div>
-        <div className="ttl-cov-calc" ref={ref} data-ttl-rise>
-          <div className="ttl-cov-ctl">
-            <div className="ttl-k">Monthly overdue portfolio</div>
-            <div className="ttl-cov-dep">{formatCompact(deposit)}</div>
-            <input
-              type="range"
-              className="ttl-range ttl-range-lg"
-              min={0}
-              max={1000}
-              value={Math.round(pos * 1000)}
-              onChange={(e) => setDeposit(depositAt(+e.target.value / 1000, min, max))}
-              aria-label="Monthly overdue portfolio"
-              aria-valuetext={formatCompact(deposit)}
-              style={{ "--ttl-fill": pos * 100 + "%" } as React.CSSProperties}
-            />
-            <div className="ttl-cov-scale">
-              <span>{formatCompact(min)}</span>
-              <span>{formatCompact(max)}</span>
-            </div>
-            <dl className="ttl-cov-out">
-              <div>
-                <dt>Digital self-cure</dt>
-                <dd>{formatCompact(shown[0])}</dd>
+    <section className="ttl-sec ttl-cov ttl-corridor-station" data-sec="coverage" data-station="coverage" data-active={stationActive || undefined}>
+      <div className="ttl-station-inner">
+        <div className="ttl-wrap">
+          <h2 className="ttl-h2 ttl-cov-title" data-ttl-rise>
+            <Marked text={title} />
+          </h2>
+          <div className="ttl-cov-items">
+            {items.map((it, i) => (
+              <div key={it.title} className="ttl-cov-item" data-ttl-rise>
+                <span className="ttl-cov-ic">
+                  <Icon d={[I.network, I.vault, I.wire, I.shield][i % 4]} size={20} stroke={1.4} />
+                </span>
+                <b>{it.title}</b>
+                <small>{it.text}</small>
               </div>
-              <div>
-                <dt>Field agents</dt>
-                <dd>{Math.round(shown[1])}</dd>
-              </div>
-              <div>
-                <dt>OpEx saved</dt>
-                <dd>{formatCompact(shown[2])}</dd>
-              </div>
-            </dl>
-            <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS, WhatsApp &amp; email payment links; high-risk cases route to pin-code field agents.</p>
+            ))}
           </div>
-          <div className="ttl-dots-wrap">
-            <div className="ttl-dots" role="img" aria-label={lit + " of " + DOTS + " portfolio capacity units active"}>
-              {Array.from({ length: DOTS }, (_, i) => (
-                <i key={i} data-on={i < lit || undefined} style={{ transitionDelay: reduced ? "0ms" : Math.min(i, 400) * 1.4 + "ms" }} />
-              ))}
+          <div className="ttl-cov-calc" ref={ref} data-ttl-rise>
+            <div className="ttl-cov-ctl">
+              <div className="ttl-k">Monthly overdue portfolio</div>
+              <div className="ttl-cov-dep">{formatCompact(deposit)}</div>
+              <input
+                type="range"
+                className="ttl-range ttl-range-lg"
+                min={0}
+                max={1000}
+                value={Math.round(pos * 1000)}
+                onChange={(e) => setDeposit(depositAt(+e.target.value / 1000, min, max))}
+                aria-label="Monthly overdue portfolio"
+                aria-valuetext={formatCompact(deposit)}
+                style={{ "--ttl-fill": pos * 100 + "%" } as React.CSSProperties}
+              />
+              <div className="ttl-cov-scale">
+                <span>{formatCompact(min)}</span>
+                <span>{formatCompact(max)}</span>
+              </div>
+              <dl className="ttl-cov-out">
+                <div>
+                  <dt>Digital self-cure</dt>
+                  <dd>{formatCompact(shown[0])}</dd>
+                </div>
+                <div>
+                  <dt>Field agents</dt>
+                  <dd>{Math.round(shown[1])}</dd>
+                </div>
+                <div>
+                  <dt>OpEx saved</dt>
+                  <dd>{formatCompact(shown[2])}</dd>
+                </div>
+              </dl>
+              <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS, WhatsApp &amp; email payment links; high-risk cases route to pin-code field agents.</p>
             </div>
-            <p className="ttl-fine">
-              Each node represents automated risk-scoring &amp; compliance capacity scaling from a single branch pilot to multi-region NBFC rollout.
-            </p>
+            <div className="ttl-dots-wrap">
+              <div className="ttl-dots" role="img" aria-label={lit + " of " + DOTS + " portfolio capacity units active"}>
+                {Array.from({ length: DOTS }, (_, i) => (
+                  <i key={i} data-on={i < lit || undefined} style={{ transitionDelay: reduced ? "0ms" : Math.min(i, 400) * 1.4 + "ms" }} />
+                ))}
+              </div>
+              <p className="ttl-fine">
+                Each node represents automated risk-scoring &amp; compliance capacity scaling from a single branch pilot to multi-region NBFC rollout.
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -1405,7 +1435,7 @@ function Coverage({ title, limit, perBank, items, reduced }: { title: string; li
 
 /* ------------------------------------------------------------------ pricing */
 
-function Pricing({ p, reduced }: { p: NonNullable<TealTreasuryLandingProps["pricing"]>; reduced: boolean }) {
+function Pricing({ p, reduced, stationActive }: { p: NonNullable<TealTreasuryLandingProps["pricing"]>; reduced: boolean; stationActive?: boolean }) {
   const [addon, setAddon] = React.useState(false)
   const [n, setN] = React.useState(6)
   const annual = p.annual === undefined ? 5000 : p.annual
@@ -1413,70 +1443,72 @@ function Pricing({ p, reduced }: { p: NonNullable<TealTreasuryLandingProps["pric
   const bars = useTween([frag, annual ?? 0], reduced, 600)
   const top = Math.max(frag, annual ?? 0)
   return (
-    <section className="ttl-sec ttl-price" data-sec="pricing">
+    <section className="ttl-sec ttl-price ttl-corridor-station" data-sec="pricing" data-station="pricing" data-active={stationActive || undefined}>
       <span className="ttl-price-glow" aria-hidden="true" />
-      <div className="ttl-wrap ttl-split">
-        <div className="ttl-label">{p.label ?? "Pricing"}</div>
-        <div>
-          <h2 className="ttl-price-big" data-ttl-rise>
-            <span>{p.price ?? "$5k"}</span> {p.unit ?? "annual fee"}
-          </h2>
-          <p className="ttl-price-intro" data-ttl-rise>
-            {p.intro ?? "One annual all-in fee that includes:"}
-          </p>
-          <ul className="ttl-price-list">
-            {(p.items ?? DEFAULT_PRICING_ITEMS).map((t) => (
-              <li key={t} data-ttl-rise>
-                <svg className="ttl-svg ttl-price-check" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d={I.check} />
-                </svg>
-                {t}
-              </li>
-            ))}
-            {p.addon ? (
-              <li data-ttl-rise className="ttl-price-addon">
-                <button type="button" aria-expanded={addon} onClick={() => setAddon((a) => !a)}>
-                  <span className="ttl-plus" data-open={addon || undefined}>
-                    <Icon d={I.plus} size={16} />
-                  </span>
-                  {p.addon.title}
-                </button>
-                <div className="ttl-collapse" data-open={addon || undefined}>
-                  <div>
-                    <p>{p.addon.text}</p>
+      <div className="ttl-station-inner">
+        <div className="ttl-wrap ttl-split">
+          <div className="ttl-label">{p.label ?? "Pricing"}</div>
+          <div>
+            <h2 className="ttl-price-big" data-ttl-rise>
+              <span>{p.price ?? "$5k"}</span> {p.unit ?? "annual fee"}
+            </h2>
+            <p className="ttl-price-intro" data-ttl-rise>
+              {p.intro ?? "One annual all-in fee that includes:"}
+            </p>
+            <ul className="ttl-price-list">
+              {(p.items ?? DEFAULT_PRICING_ITEMS).map((t) => (
+                <li key={t} data-ttl-rise>
+                  <svg className="ttl-svg ttl-price-check" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d={I.check} />
+                  </svg>
+                  {t}
+                </li>
+              ))}
+              {p.addon ? (
+                <li data-ttl-rise className="ttl-price-addon">
+                  <button type="button" aria-expanded={addon} onClick={() => setAddon((a) => !a)}>
+                    <span className="ttl-plus" data-open={addon || undefined}>
+                      <Icon d={I.plus} size={16} />
+                    </span>
+                    {p.addon.title}
+                  </button>
+                  <div className="ttl-collapse" data-open={addon || undefined}>
+                    <div>
+                      <p>{p.addon.text}</p>
+                    </div>
+                  </div>
+                </li>
+              ) : null}
+            </ul>
+            {annual !== null ? (
+              <div className="ttl-compare" data-ttl-rise>
+                <div className="ttl-compare-head">
+                  <span>Branches &amp; loan portfolios</span>
+                  <div className="ttl-step">
+                    <button type="button" onClick={() => setN((v) => Math.max(1, v - 1))} aria-label="Fewer">
+                      −
+                    </button>
+                    <output aria-live="polite">{n}</output>
+                    <button type="button" onClick={() => setN((v) => Math.min(40, v + 1))} aria-label="More">
+                      +
+                    </button>
                   </div>
                 </div>
-              </li>
-            ) : null}
-          </ul>
-          {annual !== null ? (
-            <div className="ttl-compare" data-ttl-rise>
-              <div className="ttl-compare-head">
-                <span>Branches &amp; loan portfolios</span>
-                <div className="ttl-step">
-                  <button type="button" onClick={() => setN((v) => Math.max(1, v - 1))} aria-label="Fewer">
-                    −
-                  </button>
-                  <output aria-live="polite">{n}</output>
-                  <button type="button" onClick={() => setN((v) => Math.min(40, v + 1))} aria-label="More">
-                    +
-                  </button>
+                <div className="ttl-cbar">
+                  <span>Fragmented spreadsheets</span>
+                  <i style={{ width: (bars[0] / top) * 100 + "%" }} />
+                  <b>{formatMoney(bars[0] * 12, 0)}/yr</b>
                 </div>
+                <div className="ttl-cbar ttl-cbar-us">
+                  <span>RecoverIQ SaaS</span>
+                  <i style={{ width: (bars[1] / top) * 100 + "%" }} />
+                  <b>{formatMoney(bars[1] * 12, 0)}/yr</b>
+                </div>
+                <p className="ttl-fine">Illustrative: manual allocation overhead, duplicate follow-ups and compliance audits vs. one unified B2B platform.</p>
               </div>
-              <div className="ttl-cbar">
-                <span>Fragmented spreadsheets</span>
-                <i style={{ width: (bars[0] / top) * 100 + "%" }} />
-                <b>{formatMoney(bars[0] * 12, 0)}/yr</b>
-              </div>
-              <div className="ttl-cbar ttl-cbar-us">
-                <span>RecoverIQ SaaS</span>
-                <i style={{ width: (bars[1] / top) * 100 + "%" }} />
-                <b>{formatMoney(bars[1] * 12, 0)}/yr</b>
-              </div>
-              <p className="ttl-fine">Illustrative: manual allocation overhead, duplicate follow-ups and compliance audits vs. one unified B2B platform.</p>
-            </div>
-          ) : null}
-          {p.note !== "" ? <p className="ttl-fine ttl-price-note">{p.note ?? "Pricing is per fund family. Premium features are quoted before you opt in."}</p> : null}
+            ) : null}
+            {p.note !== "" ? <p className="ttl-fine ttl-price-note">{p.note ?? "Pricing is per fund family. Premium features are quoted before you opt in."}</p> : null}
+          </div>
         </div>
       </div>
     </section>
@@ -1485,37 +1517,39 @@ function Pricing({ p, reduced }: { p: NonNullable<TealTreasuryLandingProps["pric
 
 /* ------------------------------------------------------------------ faq */
 
-function Faq({ f }: { f: NonNullable<TealTreasuryLandingProps["faq"]> }) {
+function Faq({ f, stationActive }: { f: NonNullable<TealTreasuryLandingProps["faq"]>; stationActive?: boolean }) {
   const items = f.items ?? DEFAULT_FAQ
   const contact = f.contact ?? "team.aether@recoveriq.in"
   return (
-    <section className="ttl-sec ttl-faq" data-sec="faq" aria-labelledby="ttl-faq-heading">
-      <div className="ttl-wrap ttl-split">
-        <div className="ttl-label">{f.label ?? "FAQ"}</div>
-        <div>
-          <h2 id="ttl-faq-heading" className="ttl-h2 ttl-faq-title" data-ttl-rise>
-            <Marked text={f.title ?? "Everything you\nneed to know"} />
-          </h2>
-          <div className="ttl-faq-list">
-            {items.map((it) => (
-              <details key={it.q} data-ttl-rise>
-                <summary>
-                  <span>{it.q}</span>
-                  <span className="ttl-plus" aria-hidden="true">
-                    <Icon d={I.plus} size={16} />
-                  </span>
-                </summary>
-                <div>
-                  <p>{it.a}</p>
-                </div>
-              </details>
-            ))}
+    <section className="ttl-sec ttl-faq ttl-corridor-station" data-sec="faq" data-station="faq" data-active={stationActive || undefined} aria-labelledby="ttl-faq-heading">
+      <div className="ttl-station-inner">
+        <div className="ttl-wrap ttl-split">
+          <div className="ttl-label">{f.label ?? "FAQ"}</div>
+          <div>
+            <h2 id="ttl-faq-heading" className="ttl-h2 ttl-faq-title" data-ttl-rise>
+              <Marked text={f.title ?? "Everything you\nneed to know"} />
+            </h2>
+            <div className="ttl-faq-list">
+              {items.map((it) => (
+                <details key={it.q} data-ttl-rise>
+                  <summary>
+                    <span>{it.q}</span>
+                    <span className="ttl-plus" aria-hidden="true">
+                      <Icon d={I.plus} size={16} />
+                    </span>
+                  </summary>
+                  <div>
+                    <p>{it.a}</p>
+                  </div>
+                </details>
+              ))}
+            </div>
+            {contact ? (
+              <p className="ttl-fine ttl-faq-more">
+                For any other questions, reach out to <a href={"mailto:" + contact}>{contact}</a>
+              </p>
+            ) : null}
           </div>
-          {contact ? (
-            <p className="ttl-fine ttl-faq-more">
-              For any other questions, reach out to <a href={"mailto:" + contact}>{contact}</a>
-            </p>
-          ) : null}
         </div>
       </div>
     </section>
@@ -1524,7 +1558,7 @@ function Faq({ f }: { f: NonNullable<TealTreasuryLandingProps["faq"]> }) {
 
 /* ------------------------------------------------------------------ cta */
 
-function Cta({ c, brand, onGetStarted, openSignal, reduced, go }: { c: NonNullable<TealTreasuryLandingProps["cta"]>; brand: string; onGetStarted?: (email: string) => unknown; openSignal: number; reduced: boolean; go: (href?: string) => (e: React.MouseEvent) => void }) {
+function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }: { c: NonNullable<TealTreasuryLandingProps["cta"]>; brand: string; onGetStarted?: (email: string) => unknown; openSignal: number; reduced: boolean; go: (href?: string) => (e: React.MouseEvent) => void; stationActive?: boolean }) {
   const ctaUid = React.useId()
   const [open, setOpen] = React.useState(false)
   const [email, setEmail] = React.useState("")
@@ -1578,68 +1612,70 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go }: { c: NonNullab
     setState(ok ? "done" : "error")
   }
   return (
-    <section className="ttl-sec ttl-cta-sec" data-sec="get-started">
-      <div className="ttl-wrap">
-        <div className="ttl-cta" ref={cardRef}>
-          <span className="ttl-blob ttl-blob-a" aria-hidden="true" />
-          <span className="ttl-blob ttl-blob-b" aria-hidden="true" />
-          <span className="ttl-blob ttl-blob-c" aria-hidden="true" />
-          <span className="ttl-grain" aria-hidden="true" />
-          <div className="ttl-cta-in">
-            <h2 className="ttl-h2">
-              <Marked text={c.title ?? "Ready to experience\n" + brand + " Treasury?"} />
-            </h2>
-            <p>{c.text ?? "Get started in less than five minutes. Flexible, secure and streamlined banking for every fund you manage."}</p>
-            {state === "done" ? (
-              <div className="ttl-cta-done" role="status">
-                <span className="ttl-done-ic">
-                  <Icon d={I.check} size={16} stroke={2.4} />
-                </span>
-                Check {email.trim()} for your setup link.
-              </div>
-            ) : (
-              <form className="ttl-cta-row" onSubmit={submit} noValidate>
-                <div className="ttl-morph" data-open={open || undefined} data-bad={state === "invalid" || state === "error" || undefined}>
-                  <input
-                    ref={inputRef}
-                    id={ctaUid + "-cta-email"}
-                    name="email"
-                    type="email"
-                    placeholder="you@lender.in"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value)
-                      if (state !== "sending") setState("idle")
-                    }}
-                    tabIndex={open ? 0 : -1}
-                    aria-label="Work email"
-                    aria-invalid={state === "invalid" || undefined}
-                  />
-                  <button type="submit" disabled={state === "sending"}>
-                    <span className="ttl-morph-label">{c.button ?? "Get started"}</span>
-                    <span className="ttl-morph-go">{state === "sending" ? <span className="ttl-spin" /> : <Icon d={I.arrow} size={16} />}</span>
-                  </button>
+    <section className="ttl-sec ttl-cta-sec ttl-corridor-station" data-sec="get-started" data-station="cta" data-active={stationActive || undefined}>
+      <div className="ttl-station-inner">
+        <div className="ttl-wrap">
+          <div className="ttl-cta" ref={cardRef}>
+            <span className="ttl-blob ttl-blob-a" aria-hidden="true" />
+            <span className="ttl-blob ttl-blob-b" aria-hidden="true" />
+            <span className="ttl-blob ttl-blob-c" aria-hidden="true" />
+            <span className="ttl-grain" aria-hidden="true" />
+            <div className="ttl-cta-in">
+              <h2 className="ttl-h2">
+                <Marked text={c.title ?? "Ready to experience\n" + brand + " Treasury?"} />
+              </h2>
+              <p>{c.text ?? "Get started in less than five minutes. Flexible, secure and streamlined banking for every fund you manage."}</p>
+              {state === "done" ? (
+                <div className="ttl-cta-done" role="status">
+                  <span className="ttl-done-ic">
+                    <Icon d={I.check} size={16} stroke={2.4} />
+                  </span>
+                  Check {email.trim()} for your setup link.
                 </div>
-                {c.secondary !== undefined ? (
-                  <a className="ttl-btn ttl-btn-glass" href={c.secondary.href ?? "#"} onClick={go(c.secondary.href)}>
-                    {c.secondary.label}
-                  </a>
-                ) : (
-                  <a className="ttl-btn ttl-btn-glass" href="#faq" onClick={go("#faq")}>
-                    Contact sales
-                  </a>
-                )}
-              </form>
-            )}
-            {state === "invalid" ? (
-              <p className="ttl-err" role="alert">
-                Enter a work email like name@fund.com.
-              </p>
-            ) : state === "error" ? (
-              <p className="ttl-err" role="alert">
-                That didn't go through. Try again in a moment.
-              </p>
-            ) : null}
+              ) : (
+                <form className="ttl-cta-row" onSubmit={submit} noValidate>
+                  <div className="ttl-morph" data-open={open || undefined} data-bad={state === "invalid" || state === "error" || undefined}>
+                    <input
+                      ref={inputRef}
+                      id={ctaUid + "-cta-email"}
+                      name="email"
+                      type="email"
+                      placeholder="you@lender.in"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value)
+                        if (state !== "sending") setState("idle")
+                      }}
+                      tabIndex={open ? 0 : -1}
+                      aria-label="Work email"
+                      aria-invalid={state === "invalid" || undefined}
+                    />
+                    <button type="submit" disabled={state === "sending"}>
+                      <span className="ttl-morph-label">{c.button ?? "Get started"}</span>
+                      <span className="ttl-morph-go">{state === "sending" ? <span className="ttl-spin" /> : <Icon d={I.arrow} size={16} />}</span>
+                    </button>
+                  </div>
+                  {c.secondary !== undefined ? (
+                    <a className="ttl-btn ttl-btn-glass" href={c.secondary.href ?? "#"} onClick={go(c.secondary.href)}>
+                      {c.secondary.label}
+                    </a>
+                  ) : (
+                    <a className="ttl-btn ttl-btn-glass" href="#faq" onClick={go("#faq")}>
+                      Contact sales
+                    </a>
+                  )}
+                </form>
+              )}
+              {state === "invalid" ? (
+                <p className="ttl-err" role="alert">
+                  Enter a work email like name@fund.com.
+                </p>
+              ) : state === "error" ? (
+                <p className="ttl-err" role="alert">
+                  That didn't go through. Try again in a moment.
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -1773,8 +1809,15 @@ export default function TealTreasuryLanding({
 }: TealTreasuryLandingProps) {
   const pal = resolvePalette(palette)
   const reduced = useReduced()
+  const wide = useWide()
+  const corridorActive = wide && !reduced
   const rootRef = React.useRef(null as HTMLDivElement | null)
   const sentinelRef = React.useRef(null as HTMLSpanElement | null)
+  const runwayRef = React.useRef(null as HTMLDivElement | null)
+  const viewportRef = React.useRef(null as HTMLDivElement | null)
+  const stageRef = React.useRef(null as HTMLDivElement | null)
+  const gridRef = React.useRef(null as HTMLDivElement | null)
+  const corridorCtrlRef = React.useRef(null as CorridorController | null)
   const uid = React.useId().replace(/:/g, "")
 
   const [accounts, setAccounts] = React.useState(accountsProp)
@@ -1788,6 +1831,9 @@ export default function TealTreasuryLanding({
   }))
   const [scrolled, setScrolled] = React.useState(false)
   const [feat, setFeat] = React.useState(0)
+  const [activeStation, setActiveStation] = React.useState("hero-entry")
+  const activeStationRef = React.useRef("hero-entry")
+  activeStationRef.current = activeStation
   const [ctaSignal, setCtaSignal] = React.useState(0)
   const accountsRef = React.useRef(accounts)
   accountsRef.current = accounts
@@ -1800,21 +1846,74 @@ export default function TealTreasuryLanding({
   }, [])
 
   const colors = [...pal.chart]
+  const h = hero ?? null
+  const heroTitle = h?.title ?? "*Treasury*—centralized\ncapital management"
+  const featItems = (features?.items ?? DEFAULT_FEATURES).slice(0, 3)
+  const stats = benefits?.stats ?? DEFAULT_STATS
+  const resItems = resources?.items ?? DEFAULT_RESOURCES
 
-  // scroll within the page; "Get started" also opens the email field
+  const mountedStations = React.useMemo(() => {
+    const enabled = new Set<string>(["hero-entry", "console-stage", "architecture-previews"])
+    if (benefits) enabled.add("benefits")
+    if (features && featItems.length) enabled.add("pillars")
+    if (coverage) enabled.add("coverage")
+    if (pricing) enabled.add("pricing")
+    if (faq) enabled.add("faq")
+    if (cta) enabled.add("cta")
+    if (operating) enabled.add("operating")
+    if (resources && resItems.length) enabled.add("resources")
+    if (footer) enabled.add("footer")
+    return CORRIDOR_STATION_CATALOG.filter((s) => enabled.has(s.id))
+  }, [benefits, features, featItems.length, coverage, pricing, faq, cta, operating, resources, resItems.length, footer])
+
+  // scroll within the page; in desktop corridor mode, route anchors through timeline offsets
   const go = React.useCallback(
     (href?: string) => (e: React.MouseEvent) => {
       if (!href || !href.startsWith("#")) return
       const root = rootRef.current
       if (!root) return
       const id = href.slice(1)
+      if (corridorActive && corridorCtrlRef.current) {
+        if (corridorCtrlRef.current.scrollToStation(id, reduced ? "auto" : "smooth")) {
+          e.preventDefault()
+          const targetKey = resolveStationKey(id)
+          if (targetKey === "cta") setCtaSignal((s) => s + 1)
+          return
+        }
+      }
       const el = id === "top" || id === "" ? root : (root.querySelector('[data-sec="' + id + '"]') as HTMLElement | null)
       if (!el) return
       e.preventDefault()
       el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" })
       if (id === "get-started") setCtaSignal((s) => s + 1)
     },
+    [corridorActive, reduced],
+  )
+
+  const handleStationSelect = React.useCallback(
+    (stationId: string) => {
+      const behavior: ScrollBehavior = reduced ? "auto" : "smooth"
+      if (corridorCtrlRef.current?.scrollToStation(stationId, behavior)) {
+        if (stationId === "cta") setCtaSignal((s) => s + 1)
+        return
+      }
+      const el = rootRef.current?.querySelector(`[data-station="${stationId}"]`) as HTMLElement | null
+      el?.scrollIntoView({ behavior, block: "start" })
+    },
     [reduced],
+  )
+
+  const handleStationFocusIn = React.useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      if (!corridorActive || !corridorCtrlRef.current) return
+      const target = e.target as HTMLElement | null
+      const stationEl = target?.closest("[data-station]") as HTMLElement | null
+      const stationId = stationEl?.dataset.station
+      if (stationId && stationId !== activeStationRef.current) {
+        corridorCtrlRef.current.scrollToStation(stationId, "auto")
+      }
+    },
+    [corridorActive],
   )
 
   const confirmTransfer = React.useCallback(
@@ -1848,8 +1947,9 @@ export default function TealTreasuryLanding({
     return () => io.disconnect()
   }, [])
 
-  // which feature block sits in the middle of the screen drives the stage
+  // in vertical mobile/fallback flow, visible feature block drives the stage
   React.useEffect(() => {
+    if (corridorActive) return
     const root = rootRef.current
     if (!root || typeof IntersectionObserver === "undefined") return
     const blocks = Array.from(root.querySelectorAll("[data-feat]")) as HTMLElement[]
@@ -1861,85 +1961,88 @@ export default function TealTreasuryLanding({
     )
     blocks.forEach((b) => io.observe(b))
     return () => io.disconnect()
-  }, [features])
+  }, [features, corridorActive])
 
-  // every scroll-linked motion on the page, scoped to this root
-  useIso(() => {
+  // trigger station-local sub-animations when active station settles at Z=0
+  React.useEffect(() => {
+    if (!corridorActive || reduced) return
     const root = rootRef.current
     if (!root) return
+    const q = gsap.utils.selector(root)
+    if (activeStation === "benefits") {
+      gsap.fromTo(q(".ttl-bword"), { opacity: 0.2 }, { opacity: 1, duration: 0.65, stagger: 0.025, ease: "power2.out", overwrite: "auto" })
+      gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 0.9, stagger: 0.1, ease: "power3.inOut", overwrite: "auto" })
+    } else if (activeStation === "pricing") {
+      gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.65, stagger: 0.12, ease: "power2.out", overwrite: "auto" })
+    }
+  }, [activeStation, corridorActive, reduced])
+
+  // desktop pinned 3D Z-corridor vs mobile vertical entrance animations
+  useIso(() => {
+    const root = rootRef.current
+    if (!root || reduced) {
+      corridorCtrlRef.current = null
+      return
+    }
     gsap.registerPlugin(ScrollTrigger)
     const q = gsap.utils.selector(root)
     const one = (s: string) => q(s)[0] as Element | undefined
-    const mm = gsap.matchMedia()
-    mm.add({ motion: "(prefers-reduced-motion: no-preference)", wide: "(min-width: 900px)" }, (ctx) => {
-      const { motion, wide } = ctx.conditions as { motion: boolean; wide: boolean }
-      if (!motion) return
 
-      gsap.fromTo(q(".ttl-progress"), { scaleX: 0 }, { scaleX: 1, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 } })
+    // Clear subtle intro reveal on opening headline words and CTAs
+    const intro = gsap.timeline({ defaults: { ease: "power4.out" } })
+    intro
+      .from(q(".ttl-hero-word"), { yPercent: 108, duration: 0.95, stagger: 0.045 })
+      .from(q(".ttl-hero-fade"), { y: 14, autoAlpha: 0, duration: 0.75, stagger: 0.07 }, "-=0.65")
 
-      // hero: the headline rises out of its line masks, the product follows
-      const intro = gsap.timeline({ defaults: { ease: "power4.out" } })
-      intro
-        .from(q(".ttl-hero-word"), { yPercent: 118, rotate: 3, duration: 1.15, stagger: 0.055 })
-        .from(q(".ttl-hero-fade"), { y: 18, autoAlpha: 0, duration: 0.9, stagger: 0.08 }, "-=0.8")
-        .from(q(".ttl-device-wrap"), { y: 140, autoAlpha: 0, duration: 1.3 }, "-=0.75")
-        .from(q(".ttl-float"), { x: 70, autoAlpha: 0, duration: 1.1, stagger: 0.14 }, "-=0.9")
+    let ctrl: CorridorController | null = null
+    let mm: gsap.Context | null = null
 
-      // the dashboard lies back and stands up as it comes into view
-      const device = one(".ttl-device")
-      if (device)
-        gsap.fromTo(
-          device,
-          { rotateX: wide ? 24 : 12, scale: wide ? 0.9 : 0.96, y: wide ? -10 : 0 },
-          { rotateX: 0, scale: 1, y: 0, ease: "none", scrollTrigger: { trigger: one(".ttl-device-wrap"), start: "top 96%", end: wide ? "top 18%" : "top 40%", scrub: 0.7 } },
-        )
-      if (wide) q(".ttl-float-in").forEach((el, i) =>
-        gsap.to(el, { y: -70 - i * 60, rotate: i ? 2 : -2, ease: "none", scrollTrigger: { trigger: one(".ttl-hero"), start: "top top", end: "bottom top", scrub: true } }),
-      )
-      gsap.to(q(".ttl-hero-glow"), { yPercent: 30, scale: 1.25, ease: "none", scrollTrigger: { trigger: one(".ttl-hero"), start: "top top", end: "bottom top", scrub: true } })
-
-      // the benefits statement inks in, word by word
-      const words = q(".ttl-bword")
-      if (words.length)
-        gsap.fromTo(words, { opacity: 0.14 }, { opacity: 1, stagger: 0.05, ease: "none", scrollTrigger: { trigger: one(".ttl-benefits-text"), start: "top 82%", end: "bottom 48%", scrub: true } })
-      gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 1.2, ease: "power3.inOut", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-stats"), start: "top 85%", once: true } })
-
-      // the feature stage unfolds from a rounded inset to its full frame
-      q(".ttl-stage, .ttl-feat-inline").forEach((el) =>
-        gsap.fromTo(
-          el,
-          { clipPath: "inset(10% 8% 10% 8% round 36px)", scale: 0.96 },
-          { clipPath: "inset(0% 0% 0% 0% round 14px)", scale: 1, ease: "none", scrollTrigger: { trigger: el, start: "top 92%", end: "top 40%", scrub: 0.6 } },
-        ),
-      )
-
-      // anything marked to rise does so once, in batches
-      const rise = q("[data-ttl-rise]")
-      gsap.set(rise, { y: 34, autoAlpha: 0 })
-      ScrollTrigger.batch(rise, {
-        start: "top 90%",
-        once: true,
-        onEnter: (els) => gsap.to(els, { y: 0, autoAlpha: 1, duration: 0.95, ease: "power3.out", stagger: 0.07, overwrite: true }),
+    if (wide && runwayRef.current && viewportRef.current && stageRef.current) {
+      const stations = Array.from(stageRef.current.querySelectorAll("[data-station]")) as HTMLElement[]
+      const dialTicks = q(".ttl-dial-ticks")
+      const dialRing = q(".ttl-dial-ring")
+      ctrl = buildCorridorMasterTimeline({
+        gsap,
+        ScrollTrigger,
+        runway: runwayRef.current,
+        viewport: viewportRef.current,
+        stations,
+        gridEl: gridRef.current,
+        progressEl: one(".ttl-progress") as HTMLElement | null,
+        onStationChange: (id) => setActiveStation((prev) => (prev === id ? prev : id)),
+        onFeatureBeatChange: (beat) => setFeat((prev) => (prev === beat ? prev : beat)),
+        onDialProgress: (p) => {
+          if (dialTicks.length) gsap.set(dialTicks, { rotation: 140 * p, svgOrigin: "160 160" })
+          if (dialRing.length) gsap.set(dialRing, { rotation: -220 * p, svgOrigin: "160 160" })
+        },
       })
-      gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.15, scrollTrigger: { trigger: one(".ttl-price-list"), start: "top 80%", once: true } })
+      corridorCtrlRef.current = ctrl
+    } else {
+      corridorCtrlRef.current = null
+      mm = gsap.context(() => {
+        gsap.fromTo(q(".ttl-progress"), { scaleX: 0 }, { scaleX: 1, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 } })
+        const device = one(".ttl-device")
+        if (device)
+          gsap.fromTo(
+            device,
+            { scale: 0.94, opacity: 0.85 },
+            { scale: 1, opacity: 1, ease: "none", scrollTrigger: { trigger: one(".ttl-device-wrap"), start: "top 92%", end: "top 40%", scrub: 0.6 } },
+          )
+        const words = q(".ttl-bword")
+        if (words.length)
+          gsap.fromTo(words, { opacity: 0.2 }, { opacity: 1, stagger: 0.04, ease: "none", scrollTrigger: { trigger: one(".ttl-benefits-text"), start: "top 85%", end: "bottom 50%", scrub: true } })
+        gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 1, ease: "power3.inOut", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-stats"), start: "top 88%", once: true } })
+        const rise = q("[data-ttl-rise]")
+        gsap.set(rise, { y: 20, scale: 0.96, autoAlpha: 0 })
+        ScrollTrigger.batch(rise, {
+          start: "top 92%",
+          once: true,
+          onEnter: (els) => gsap.to(els, { y: 0, scale: 1, autoAlpha: 1, duration: 0.75, ease: "power3.out", stagger: 0.06, overwrite: true }),
+        })
+        gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-price-list"), start: "top 85%", once: true } })
+      }, root)
+    }
 
-      // the call to action grows into its frame; the dial turns with the page
-      const ctaCard = one(".ttl-cta")
-      if (ctaCard)
-        gsap.fromTo(ctaCard, { scale: 0.9, borderRadius: 44 }, { scale: 1, borderRadius: 10, ease: "none", scrollTrigger: { trigger: ctaCard, start: "top 98%", end: "top 45%", scrub: 0.6 } })
-      const op = one(".ttl-op")
-      if (op) {
-        gsap.to(q(".ttl-dial-ticks"), { rotation: 140, svgOrigin: "160 160", ease: "none", scrollTrigger: { trigger: op, start: "top bottom", end: "bottom top", scrub: 0.5 } })
-        gsap.to(q(".ttl-dial-ring"), { rotation: -220, svgOrigin: "160 160", ease: "none", scrollTrigger: { trigger: op, start: "top bottom", end: "bottom top", scrub: 0.8 } })
-      }
-      gsap.from(q(".ttl-res-card"), { y: 60, autoAlpha: 0, rotate: 1.5, duration: 1, ease: "power3.out", stagger: 0.1, scrollTrigger: { trigger: one(".ttl-res-grid"), start: "top 85%", once: true } })
-
-      // the footer wordmark rises letter by letter across the full footer scroll reach (fixed unclipped bounds)
-      const big = one(".ttl-bigmark")
-      if (big) gsap.from(q(".ttl-bigmark span"), { yPercent: 100, ease: "none", stagger: 0.04, scrollTrigger: { trigger: big, start: "top bottom", end: "bottom bottom", scrub: 0.2 } })
-    })
-
-    // late layout shifts (accordions, fonts, host content) move the triggers
     let t = 0
     const refresh = () => {
       clearTimeout(t)
@@ -1952,15 +2055,12 @@ export default function TealTreasuryLanding({
       root.removeEventListener("transitionend", refresh)
       ro?.disconnect()
       clearTimeout(t)
-      mm.revert()
+      intro.kill()
+      ctrl?.destroy()
+      corridorCtrlRef.current = null
+      mm?.revert()
     }
-  }, [])
-
-  const h = hero ?? null
-  const heroTitle = h?.title ?? "*Treasury*—centralized\ncapital management"
-  const featItems = (features?.items ?? DEFAULT_FEATURES).slice(0, 3)
-  const stats = benefits?.stats ?? DEFAULT_STATS
-  const resItems = resources?.items ?? DEFAULT_RESOURCES
+  }, [wide, reduced, benefits, features, coverage, pricing, faq, cta, operating, resources, footer])
 
   const style = {
     "--ttl-h": height,
@@ -1985,251 +2085,305 @@ export default function TealTreasuryLanding({
   } as React.CSSProperties
 
   return (
-    <div ref={rootRef} className={"ttl-root" + (className ? " " + className : "")} style={style} data-sec="top">
+    <div ref={rootRef} className={"ttl-root" + (className ? " " + className : "")} style={style} data-sec="top" data-corridor={corridorActive ? "on" : undefined}>
       <style>{TTL_CSS}</style>
       <a href="#main-content" className="ttl-skip">Skip to main content</a>
       <span ref={sentinelRef} className="ttl-sentinel" aria-hidden="true" />
       {nav ? <Nav brand={brand} logo={logo} nav={nav} go={go} scrolled={scrolled} /> : null}
 
       <main id="main-content" tabIndex={-1}>
-      {/* hero */}
-      <section className="ttl-hero" data-sec="dashboard">
-        <span className="ttl-hero-glow" aria-hidden="true" />
-        <span className="ttl-hero-grid" aria-hidden="true" />
-        {h ? (
-          <div className="ttl-wrap ttl-hero-head">
-            <h1 className="ttl-h1">
-              {markedWords(heroTitle).map((w, i, all) => (
-                <React.Fragment key={i}>
-                  <span className="ttl-mask">
-                    <span className="ttl-hero-word">
-                      <span className={w.mark ? "ttl-gold" : undefined}>{w.word}</span>
-                      {w.tail}
-                    </span>
-                  </span>
-                  {w.br ? <br /> : w.glue || i === all.length - 1 ? null : " "}
-                </React.Fragment>
-              ))}
-            </h1>
-            {h.text !== "" ? <p className="ttl-hero-text ttl-hero-fade">{h.text ?? "Open, operate and report on every fund account from one live dashboard: operating cash, money market funds and FDIC-swept vaults."}</p> : null}
-            <div className="ttl-hero-ctas ttl-hero-fade">
-              <a className="ttl-btn ttl-btn-lilac" href={(h.secondary ?? { href: "#faq" }).href ?? "#"} onClick={go((h.secondary ?? { href: "#faq" }).href)}>
-                {(h.secondary ?? { label: "Contact sales" }).label}
-              </a>
-              <a className="ttl-btn ttl-btn-dark" href={(h.primary ?? { href: "#get-started" }).href ?? "#"} onClick={go((h.primary ?? { href: "#get-started" }).href)}>
-                {(h.primary ?? { label: "Get started" }).label}
-              </a>
-            </div>
-          </div>
-        ) : null}
-        <div className="ttl-device-wrap">
-          <h2 className="visually-hidden">Interactive Recovery Console</h2>
-          <div className="ttl-device">
-            <div className="ttl-device-bezel">
-              <Dashboard brand={brand} fund={fund} portalUrl={portalUrl} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
-            </div>
-          </div>
-          <div className="ttl-floats" aria-live="polite">
-            <div className="ttl-float">
-              <div className="ttl-float-in">
-                <FlowCard title="Case reallocation" amount={last.amount} from={last.from} to={last.to} flash={last.n} />
-              </div>
-            </div>
-            <div className="ttl-float ttl-float-2">
-              <div className="ttl-float-in">
-                <FlowCard title="Gateway settlement" amount={1850000} note="via WhatsApp PayLink" from="Digital Self-Cure" to="Gateway Paid" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* benefits */}
-      {benefits ? (
-        <section className="ttl-sec ttl-benefits" data-sec="benefits">
-          <div className="ttl-wrap ttl-split">
-            <div className="ttl-label">{benefits.label ?? "Benefits"}</div>
-            <div>
-              <p className="ttl-benefits-text">
-                <Marked text={benefits.text ?? "Venture banking is complicated, but it doesn't need to be fragmented. With *" + brand + " Treasury,* set up, operate and report from one live, integrated dashboard across all your funds and accounts."} wordClass="ttl-bword" />
-              </p>
-              {stats.length ? (
-                <div className="ttl-stats">
-                  {stats.map((s) => (
-                    <StatTile key={s.label} s={s} reduced={reduced} />
-                  ))}
+        <div ref={runwayRef} className="ttl-corridor-runway">
+          <div ref={viewportRef} className="ttl-corridor-viewport">
+            <div ref={gridRef} className="ttl-corridor-grid" aria-hidden="true" />
+            <div ref={stageRef} className="ttl-corridor-stage" onFocusCapture={handleStationFocusIn}>
+              {/* 01 hero entry */}
+              <section className="ttl-hero ttl-corridor-station" data-sec="dashboard" data-station="hero-entry" data-active={corridorActive ? activeStation === "hero-entry" : undefined}>
+                <span className="ttl-hero-glow" aria-hidden="true" />
+                <span className="ttl-hero-grid" aria-hidden="true" />
+                <div className="ttl-station-inner ttl-hero-inner">
+                  {h ? (
+                    <div className="ttl-wrap ttl-hero-head">
+                      <h1 className="ttl-h1">
+                        {markedWords(heroTitle).map((w, i, all) => (
+                          <React.Fragment key={i}>
+                            <span className="ttl-mask">
+                              <span className="ttl-hero-word">
+                                <span className={w.mark ? "ttl-gold" : undefined}>{w.word}</span>
+                                {w.tail}
+                              </span>
+                            </span>
+                            {w.br ? <br /> : w.glue || i === all.length - 1 ? null : " "}
+                          </React.Fragment>
+                        ))}
+                      </h1>
+                      {h.text !== "" ? <p className="ttl-hero-text ttl-hero-fade">{h.text ?? "Open, operate and report on every fund account from one live dashboard: operating cash, money market funds and FDIC-swept vaults."}</p> : null}
+                      <div className="ttl-hero-ctas ttl-hero-fade">
+                        <a className="ttl-btn ttl-btn-lilac" href={(h.secondary ?? { href: "#faq" }).href ?? "#"} onClick={go((h.secondary ?? { href: "#faq" }).href)}>
+                          {(h.secondary ?? { label: "Contact sales" }).label}
+                        </a>
+                        <a className="ttl-btn ttl-btn-dark" href={(h.primary ?? { href: "#get-started" }).href ?? "#"} onClick={go((h.primary ?? { href: "#get-started" }).href)}>
+                          {(h.primary ?? { label: "Get started" }).label}
+                        </a>
+                      </div>
+                      <button type="button" className="ttl-walk-cue ttl-hero-fade" onClick={() => handleStationSelect("console-stage")}>
+                        <span>Scroll to walk inside</span>
+                        <Icon d={I.down} size={14} />
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
+              </section>
+
+              {/* 02 interactive recovery console */}
+              <section className="ttl-sec ttl-console-sec ttl-corridor-station" data-sec="console" data-station="console-stage" data-active={corridorActive ? activeStation === "console-stage" : undefined}>
+                <div className="ttl-station-inner">
+                  <div className="ttl-device-wrap">
+                    <h2 className="visually-hidden">Interactive Recovery Console</h2>
+                    <div className="ttl-device">
+                      <div className="ttl-device-bezel">
+                        <Dashboard brand={brand} fund={fund} portalUrl={portalUrl} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
+                      </div>
+                    </div>
+                    <div className="ttl-floats" aria-live="polite">
+                      <div className="ttl-float">
+                        <div className="ttl-float-in">
+                          <FlowCard title="Case reallocation" amount={last.amount} from={last.from} to={last.to} flash={last.n} />
+                        </div>
+                      </div>
+                      <div className="ttl-float ttl-float-2">
+                        <div className="ttl-float-in">
+                          <FlowCard title="Gateway settlement" amount={1850000} note="via WhatsApp PayLink" from="Digital Self-Cure" to="Gateway Paid" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* 03 benefits */}
+              {benefits ? (
+                <section className="ttl-sec ttl-benefits ttl-corridor-station" data-sec="benefits" data-station="benefits" data-active={corridorActive ? activeStation === "benefits" : undefined}>
+                  <div className="ttl-station-inner">
+                    <div className="ttl-wrap ttl-split">
+                      <div className="ttl-label">{benefits.label ?? "Benefits"}</div>
+                      <div>
+                        <p className="ttl-benefits-text">
+                          <Marked text={benefits.text ?? "Venture banking is complicated, but it doesn't need to be fragmented. With *" + brand + " Treasury,* set up, operate and report from one live, integrated dashboard across all your funds and accounts."} wordClass="ttl-bword" />
+                        </p>
+                        {stats.length ? (
+                          <div className="ttl-stats">
+                            {stats.map((s) => (
+                              <StatTile key={s.label} s={s} reduced={reduced} active={corridorActive ? activeStation === "benefits" : undefined} />
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+
+              {/* 04 core pillars */}
+              {features && featItems.length ? (
+                <section className="ttl-sec ttl-feats ttl-corridor-station" data-sec="features" data-station="pillars" data-active={corridorActive ? activeStation === "pillars" : undefined}>
+                  <div className="ttl-station-inner">
+                    <div className="ttl-wrap">
+                      <div className="ttl-label ttl-feat-label">{features.label ?? "Features"}</div>
+                      <div className="ttl-feat-grid">
+                        <div className="ttl-stage-col">
+                          <div className="ttl-stage" data-scene={feat % 3}>
+                            {featItems.map((_, i) => (
+                              <div key={i} className="ttl-stage-layer" data-on={feat === i || undefined} aria-hidden={feat !== i}>
+                                <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
+                              </div>
+                            ))}
+                            <div className="ttl-stage-count" aria-hidden="true">
+                              <b>{String(feat + 1).padStart(2, "0")}</b> / {String(featItems.length).padStart(2, "0")}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="ttl-feat-copy">
+                          {featItems.map((f, i) => (
+                            <article key={f.title} className="ttl-feat" data-feat={i} data-on={feat === i || undefined}>
+                              <div className="ttl-feat-inline">
+                                <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
+                              </div>
+                              <button type="button" className="ttl-feat-btn" onClick={() => setFeat(i)} aria-current={feat === i ? "step" : undefined}>
+                                <span className="ttl-feat-n">{String(i + 1).padStart(2, "0")}</span>
+                                <h3 className="ttl-h3 ttl-feat-title">{f.title}</h3>
+                              </button>
+                              <p>{f.text}</p>
+                            </article>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+
+              {/* 05 architecture previews */}
+              <section className="ttl-sec ttl-previews-sec ttl-corridor-station" data-sec="previews" data-station="architecture-previews" data-active={corridorActive ? activeStation === "architecture-previews" : undefined} aria-label="Interactive Product Architecture Previews">
+                <div className="ttl-station-inner">
+                  <div className="ttl-wrap" style={{ display: "grid", gap: "1rem" }}>
+                    <EscalationMeterSection portalUrl={portalUrl} />
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1rem" }}>
+                      <HalftoneSentimentCard />
+                      <AuditLatticePreview />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* 06 coverage */}
+              {coverage ? (
+                <Coverage
+                  title={coverage.title ?? "Maximized protection, including up to *" + formatCompact(coverage.limit ?? 125e6) + "* of FDIC coverage"}
+                  limit={coverage.limit ?? 125e6}
+                  perBank={coverage.perBank ?? 250e3}
+                  items={coverage.items ?? DEFAULT_COVERAGE}
+                  reduced={reduced}
+                  stationActive={corridorActive ? activeStation === "coverage" : undefined}
+                />
+              ) : null}
+
+              {/* 07 pricing */}
+              {pricing ? (
+                <Pricing
+                  p={{ addon: { title: "Premium money market funds and lines of credit, offered at service cost", text: "Institutional share classes and capital call lines are priced at what they cost us to run, disclosed in full before you switch them on. No markup on yield." }, ...pricing }}
+                  reduced={reduced}
+                  stationActive={corridorActive ? activeStation === "pricing" : undefined}
+                />
+              ) : null}
+
+              {/* 08 faq */}
+              {faq ? <Faq f={faq} stationActive={corridorActive ? activeStation === "faq" : undefined} /> : null}
+
+              {/* 09 cta */}
+              {cta ? <Cta c={cta} brand={brand} onGetStarted={onGetStarted} openSignal={ctaSignal} reduced={reduced} go={go} stationActive={corridorActive ? activeStation === "cta" : undefined} /> : null}
+
+              {/* 10 operating dial */}
+              {operating ? (
+                <section className="ttl-sec ttl-op-sec ttl-corridor-station" data-sec="operating" data-station="operating" data-active={corridorActive ? activeStation === "operating" : undefined}>
+                  <div className="ttl-station-inner">
+                    <div className="ttl-wrap">
+                      <div className="ttl-op">
+                        <div className="ttl-op-copy">
+                          <h2 className="ttl-h2">
+                            <Marked text={operating.title ?? "Looking for a venture\noperating account?"} />
+                          </h2>
+                          <p>{operating.text ?? "Networked operating accounts give venture funds a sweep across program banks, with up to $125M in FDIC coverage and no account minimums. Open one in less than five minutes."}</p>
+                          <a className="ttl-link-arrow" href={operating.link?.href ?? "#coverage"} onClick={go(operating.link?.href ?? "#coverage")}>
+                            {operating.link?.label ?? "Learn more about networked banking"}
+                            <Icon d={I.arrow} size={15} />
+                          </a>
+                        </div>
+                        <div className="ttl-op-art">
+                          <Dial />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+
+              {/* 11 resources */}
+              {resources && resItems.length ? (
+                <section className="ttl-sec ttl-res ttl-corridor-station" data-sec="resources" data-station="resources" data-active={corridorActive ? activeStation === "resources" : undefined}>
+                  <div className="ttl-station-inner">
+                    <div className="ttl-wrap">
+                      <h2 className="ttl-h2 ttl-res-title" data-ttl-rise>
+                        <Marked text={resources.title ?? "*Helpful resources* to get you up and running\nwith the software built for private markets"} />
+                      </h2>
+                      <div className="ttl-res-grid">
+                        {resItems.map((r, i) => (
+                          <a key={r.title} className="ttl-res-card" href={r.href ?? "#"} onClick={r.href ? go(r.href) : (e) => e.preventDefault()}>
+                            <div className="ttl-res-thumb">
+                              <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
+                            </div>
+                            <div className="ttl-res-cap">
+                              <b>{r.title}</b>
+                              <span>
+                                {r.tag}
+                                <Icon d={I.arrow} size={14} />
+                              </span>
+                            </div>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+
+              {/* 12 footer */}
+              {footer ? (
+                <footer className="ttl-foot ttl-corridor-station" data-sec="footer" data-station="footer" data-active={corridorActive ? activeStation === "footer" : undefined}>
+                  <div className="ttl-station-inner">
+                    <div className="ttl-wrap">
+                      <div className="ttl-foot-grid">
+                        <a href="#" className="ttl-brand" onClick={go("#top")}>
+                          {logo ?? <VaultMark />}
+                          <span>{brand}</span>
+                        </a>
+                        {(footer.columns ?? DEFAULT_FOOTER_COLUMNS).map((c) => (
+                          <div key={c.title} className="ttl-foot-col">
+                            <b>{c.title}</b>
+                            {c.links.map((l) => (
+                              <a key={l.label} href={l.href ?? "#"} onClick={go(l.href)}>
+                                {l.label}
+                              </a>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="ttl-foot-bar">
+                        <div className="ttl-foot-legal-links">
+                          <a href="#">Terms</a>
+                          <a href="#">Privacy</a>
+                          <a href="#">Disclosures</a>
+                          <span>© {brand}</span>
+                        </div>
+                        <div className="ttl-social">
+                          {[
+                            { label: "X", d: "M4 4l16 16M20 4L4 20" },
+                            { label: "LinkedIn", d: "M7 10v7M7 7v.01M11 17v-7M11 13a3 3 0 016 0v4" },
+                            { label: "YouTube", d: "M10 9l5 3-5 3zM3 12c0-3 .5-5 3-5.5C8 6 16 6 18 6.5c2.5.5 3 2.5 3 5.5s-.5 5-3 5.5c-2 .5-10 .5-12 0C3.5 17 3 15 3 12z" },
+                          ].map((s) => (
+                            <a key={s.label} href="#" aria-label={s.label} onClick={(e) => e.preventDefault()}>
+                              <Icon d={s.d} size={15} />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="ttl-legal">{footer.legal ?? brand + " is a made-up company and this page is a template. Nothing here is an offer of banking, investment or insurance products. Deposit insurance figures are illustrative; FDIC coverage applies only to deposits held at insured banks, up to the standard limit per depositor, per bank, per ownership category."}</p>
+                    </div>
+                    <div className="ttl-bigmark" aria-hidden="true">
+                      {brand.split("").map((ch, i) => (
+                        <span key={i}>{ch === " " ? "\u00a0" : ch}</span>
+                      ))}
+                    </div>
+                  </div>
+                </footer>
               ) : null}
             </div>
-          </div>
-        </section>
-      ) : null}
-
-      {/* features */}
-      {features && featItems.length ? (
-        <section className="ttl-sec ttl-feats" data-sec="features">
-          <div className="ttl-wrap">
-            <div className="ttl-label ttl-feat-label">{features.label ?? "Features"}</div>
-            <div className="ttl-feat-grid">
-              <div className="ttl-stage-col">
-                <div className="ttl-stage" data-scene={feat % 3}>
-                  {featItems.map((_, i) => (
-                    <div key={i} className="ttl-stage-layer" data-on={feat === i || undefined} aria-hidden={feat !== i}>
-                      <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
-                    </div>
-                  ))}
-                  <div className="ttl-stage-count" aria-hidden="true">
-                    <b>{String(feat + 1).padStart(2, "0")}</b> / {String(featItems.length).padStart(2, "0")}
-                  </div>
-                </div>
-              </div>
-              <div className="ttl-feat-copy">
-                {featItems.map((f, i) => (
-                  <article key={f.title} className="ttl-feat" data-feat={i} data-on={feat === i || undefined}>
-                    <div className="ttl-feat-inline">
-                      <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
-                    </div>
-                    <span className="ttl-feat-n">{String(i + 1).padStart(2, "0")}</span>
-                    <h3 className="ttl-h3 ttl-feat-title">{f.title}</h3>
-                    <p>{f.text}</p>
-                  </article>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      <section className="ttl-sec" aria-label="Interactive Product Architecture Previews">
-        <div className="ttl-wrap" style={{ display: "grid", gap: "1.25rem" }}>
-          <EscalationMeterSection portalUrl={portalUrl} />
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem" }}>
-            <HalftoneSentimentCard />
-            <AuditLatticePreview />
+            <WaypointRail stations={mountedStations} activeId={activeStation} onSelect={handleStationSelect} />
           </div>
         </div>
-      </section>
-
-      {coverage ? (
-        <Coverage
-          title={coverage.title ?? "Maximized protection, including up to *" + formatCompact(coverage.limit ?? 125e6) + "* of FDIC coverage"}
-          limit={coverage.limit ?? 125e6}
-          perBank={coverage.perBank ?? 250e3}
-          items={coverage.items ?? DEFAULT_COVERAGE}
-          reduced={reduced}
-        />
-      ) : null}
-
-      {pricing ? <Pricing p={{ addon: { title: "Premium money market funds and lines of credit, offered at service cost", text: "Institutional share classes and capital call lines are priced at what they cost us to run, disclosed in full before you switch them on. No markup on yield." }, ...pricing }} reduced={reduced} /> : null}
-
-      {faq ? <Faq f={faq} /> : null}
-
-      {cta ? <Cta c={cta} brand={brand} onGetStarted={onGetStarted} openSignal={ctaSignal} reduced={reduced} go={go} /> : null}
-
-      {operating ? (
-        <section className="ttl-sec ttl-op-sec">
-          <div className="ttl-wrap">
-            <div className="ttl-op">
-              <div className="ttl-op-copy">
-                <h2 className="ttl-h2">
-                  <Marked text={operating.title ?? "Looking for a venture\noperating account?"} />
-                </h2>
-                <p>{operating.text ?? "Networked operating accounts give venture funds a sweep across program banks, with up to $125M in FDIC coverage and no account minimums. Open one in less than five minutes."}</p>
-                <a className="ttl-link-arrow" href={operating.link?.href ?? "#coverage"} onClick={go(operating.link?.href ?? "#coverage")}>
-                  {operating.link?.label ?? "Learn more about networked banking"}
-                  <Icon d={I.arrow} size={15} />
-                </a>
-              </div>
-              <div className="ttl-op-art">
-                <Dial />
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {resources && resItems.length ? (
-        <section className="ttl-sec ttl-res" data-sec="resources">
-          <div className="ttl-wrap">
-            <h2 className="ttl-h2 ttl-res-title" data-ttl-rise>
-              <Marked text={resources.title ?? "*Helpful resources* to get you up and running\nwith the software built for private markets"} />
-            </h2>
-            <div className="ttl-res-grid">
-              {resItems.map((r, i) => (
-                <a key={r.title} className="ttl-res-card" href={r.href ?? "#"} onClick={r.href ? go(r.href) : (e) => e.preventDefault()}>
-                  <div className="ttl-res-thumb">
-                    <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
-                  </div>
-                  <div className="ttl-res-cap">
-                    <b>{r.title}</b>
-                    <span>
-                      {r.tag}
-                      <Icon d={I.arrow} size={14} />
-                    </span>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </div>
-        </section>
-      ) : null}
       </main>
-
-      {footer ? (
-        <footer className="ttl-foot">
-          <div className="ttl-wrap">
-            <div className="ttl-foot-grid">
-              <a href="#" className="ttl-brand" onClick={go("#top")}>
-                {logo ?? <VaultMark />}
-                <span>{brand}</span>
-              </a>
-              {(footer.columns ?? DEFAULT_FOOTER_COLUMNS).map((c) => (
-                <div key={c.title} className="ttl-foot-col">
-                  <b>{c.title}</b>
-                  {c.links.map((l) => (
-                    <a key={l.label} href={l.href ?? "#"} onClick={go(l.href)}>
-                      {l.label}
-                    </a>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <div className="ttl-foot-bar">
-              <div className="ttl-foot-legal-links">
-                <a href="#">Terms</a>
-                <a href="#">Privacy</a>
-                <a href="#">Disclosures</a>
-                <span>© {brand}</span>
-              </div>
-              <div className="ttl-social">
-                {[
-                  { label: "X", d: "M4 4l16 16M20 4L4 20" },
-                  { label: "LinkedIn", d: "M7 10v7M7 7v.01M11 17v-7M11 13a3 3 0 016 0v4" },
-                  { label: "YouTube", d: "M10 9l5 3-5 3zM3 12c0-3 .5-5 3-5.5C8 6 16 6 18 6.5c2.5.5 3 2.5 3 5.5s-.5 5-3 5.5c-2 .5-10 .5-12 0C3.5 17 3 15 3 12z" },
-                ].map((s) => (
-                  <a key={s.label} href="#" aria-label={s.label} onClick={(e) => e.preventDefault()}>
-                    <Icon d={s.d} size={15} />
-                  </a>
-                ))}
-              </div>
-            </div>
-            <p className="ttl-legal">{footer.legal ?? brand + " is a made-up company and this page is a template. Nothing here is an offer of banking, investment or insurance products. Deposit insurance figures are illustrative; FDIC coverage applies only to deposits held at insured banks, up to the standard limit per depositor, per bank, per ownership category."}</p>
-          </div>
-          <div className="ttl-bigmark" aria-hidden="true">
-            {brand.split("").map((ch, i) => (
-              <span key={i}>{ch === " " ? " " : ch}</span>
-            ))}
-          </div>
-        </footer>
-      ) : null}
     </div>
   )
 }
 
-function StatTile({ s, reduced }: { s: TtlStat; reduced: boolean }) {
+function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active?: boolean }) {
   const ref = React.useRef(null as HTMLDivElement | null)
   const seen = useSeen(ref)
-  const [v] = useTween([seen ? s.value : 0], reduced, 1600)
+  const [latched, setLatched] = React.useState(false)
+  React.useEffect(() => {
+    if (active) setLatched(true)
+  }, [active])
+  const triggered = active !== undefined ? latched : seen
+  const [v] = useTween([triggered ? s.value : 0], reduced, 1600)
   return (
     <div className="ttl-stat" ref={ref}>
       <span className="ttl-stat-rule" aria-hidden="true" />
@@ -2856,9 +3010,76 @@ const TTL_CSS = `
 .ttl-exec-card span{font-size:11px;color:var(--ttl-muted)}
 .ttl-exec-card b{font-size:18px;font-weight:500}
 
+/* 3D walk-in corridor & waypoint rail */
+.ttl-walk-cue{margin-top:26px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid var(--ttl-rule);background:color-mix(in srgb,var(--ttl-paper) 75%,transparent);font-size:12.5px;color:var(--ttl-muted);transition:border-color .2s,color .2s,transform .2s}
+.ttl-walk-cue:hover{border-color:var(--ttl-ink);color:var(--ttl-ink);transform:translateY(2px)}
+.ttl-feat-btn{display:flex;align-items:baseline;gap:10px;text-align:left;width:100%}
+.ttl-corridor-grid{display:none}
+.ttl-rail{position:fixed;right:18px;top:calc(50% + 24px);transform:translateY(-50%);z-index:45;display:flex;flex-direction:column;gap:7px;padding:10px 6px;border-radius:999px;background:color-mix(in srgb,var(--ttl-paper) 84%,transparent);border:1px solid var(--ttl-rule);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 12px 28px -18px rgba(16,41,45,.35)}
+.ttl-rail-btn{position:relative;width:20px;height:18px;display:grid;place-items:center}
+.ttl-rail-btn i{display:block;width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--ttl-muted) 45%,transparent);transition:transform .25s,background-color .25s,box-shadow .25s}
+.ttl-rail-btn:hover i,.ttl-rail-btn:focus-visible i{background:var(--ttl-ink);transform:scale(1.3)}
+.ttl-rail-btn[data-on] i{width:8px;height:8px;background:var(--ttl-gold);transform:scale(1.2);box-shadow:0 0 0 3px color-mix(in srgb,var(--ttl-gold) 24%,transparent)}
+.ttl-rail-tip{position:absolute;right:calc(100% + 10px);white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--ttl-ink);color:var(--ttl-paper);font-size:11px;font-weight:500;opacity:0;pointer-events:none;transform:translateX(6px);transition:opacity .2s,transform .2s}
+.ttl-rail-btn:hover .ttl-rail-tip,.ttl-rail-btn:focus-visible .ttl-rail-tip,.ttl-rail-btn[data-on]:focus-visible .ttl-rail-tip{opacity:1;transform:none}
+
+@media (min-width:900px){
+.ttl-root[data-corridor="on"] .ttl-corridor-viewport{position:relative;width:100%;height:calc(100dvh - 64px);overflow:hidden;perspective:1200px}
+.ttl-root[data-corridor="on"] .ttl-corridor-grid{display:block;position:absolute;left:-14%;right:-14%;bottom:-6%;height:48%;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;transform:perspective(620px) rotateX(68deg);transform-origin:50% 100%;opacity:.42;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 55%);mask-image:linear-gradient(180deg,transparent 0%,#000 55%)}
+.ttl-root[data-corridor="on"] .ttl-corridor-stage{position:relative;width:100%;height:100%;transform-style:preserve-3d}
+.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;will-change:transform,opacity,filter;backface-visibility:hidden}
+.ttl-root[data-corridor="on"] .ttl-hero-inner{display:flex;align-items:center;justify-content:center}
+.ttl-root[data-corridor="on"] .ttl-station-inner{width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.ttl-root[data-corridor="on"] .ttl-station-inner::-webkit-scrollbar{display:none}
+.ttl-root[data-corridor="on"] .ttl-device-wrap{margin:0 auto;padding:0 24px}
+.ttl-root[data-corridor="on"] .ttl-benefits{border-bottom:0}
+.ttl-root[data-corridor="on"] .ttl-stats{margin-top:44px}
+.ttl-root[data-corridor="on"] .ttl-feats{border-radius:0}
+.ttl-root[data-corridor="on"] .ttl-feat-label{margin-bottom:14px}
+.ttl-root[data-corridor="on"] .ttl-feat-grid{gap:48px;align-items:center}
+.ttl-root[data-corridor="on"] .ttl-stage{position:relative;top:auto;height:min(490px,calc(100dvh - 175px))}
+.ttl-root[data-corridor="on"] .ttl-feat-copy{gap:12px;justify-content:center}
+.ttl-root[data-corridor="on"] .ttl-feat{min-height:0;padding:14px 16px;border-radius:12px;border:1px solid transparent;opacity:.48;transition:opacity .35s,border-color .35s,background-color .35s}
+.ttl-root[data-corridor="on"] .ttl-feat[data-on]{opacity:1;background:var(--ttl-paper);border-color:var(--ttl-rule)}
+.ttl-root[data-corridor="on"] .ttl-cov{border-top:0}
+.ttl-root[data-corridor="on"] .ttl-cov-items{margin-top:24px}
+.ttl-root[data-corridor="on"] .ttl-cov-calc{margin-top:22px;padding:24px;gap:32px}
+.ttl-root[data-corridor="on"] .ttl-price-intro{margin-top:20px}
+.ttl-root[data-corridor="on"] .ttl-price-list > li{padding:11px 0}
+.ttl-root[data-corridor="on"] .ttl-compare{margin-top:18px;padding:16px}
+.ttl-root[data-corridor="on"] .ttl-price-note{margin-top:14px!important}
+.ttl-root[data-corridor="on"] .ttl-faq-title{margin-bottom:20px}
+.ttl-root[data-corridor="on"] .ttl-faq-list summary{padding:12px 0;font-size:14px}
+.ttl-root[data-corridor="on"] .ttl-faq-list p{padding:0 36px 12px 0;font-size:13.5px}
+.ttl-root[data-corridor="on"] .ttl-op-sec,.ttl-root[data-corridor="on"] .ttl-cta-sec,.ttl-root[data-corridor="on"] .ttl-res{padding-top:16px;padding-bottom:16px}
+.ttl-root[data-corridor="on"] .ttl-foot{border-top:0;padding:20px 0 0}
+.ttl-root[data-corridor="on"] .ttl-foot-bar{margin-top:22px;padding:12px 0}
+.ttl-root[data-corridor="on"] .ttl-bigmark{margin-top:14px;font-size:clamp(38px,10.5vw,152px);padding:.04em 0 .12em}
+}
+
+@media (min-width:900px) and (max-height:820px){
+.ttl-root[data-corridor="on"] .ttl-dash{height:min(545px,calc(100dvh - 150px))}
+.ttl-root[data-corridor="on"] .ttl-h2{font-size:clamp(26px,3.6vw,42px)}
+.ttl-root[data-corridor="on"] .ttl-cov-item{padding:14px 16px 14px 0}
+.ttl-root[data-corridor="on"] .ttl-cov-calc{padding:20px;gap:24px}
+.ttl-root[data-corridor="on"] .ttl-price-big{font-size:clamp(34px,4.8vw,54px)}
+.ttl-root[data-corridor="on"] .ttl-price-list > li{padding:9px 0;font-size:13.5px}
+.ttl-root[data-corridor="on"] .ttl-faq-list summary{padding:10px 0;font-size:13.5px}
+.ttl-root[data-corridor="on"] .ttl-res-title{margin-bottom:20px}
+.ttl-root[data-corridor="on"] .ttl-foot-bar{margin-top:14px}
+.ttl-root[data-corridor="on"] .ttl-bigmark{margin-top:8px;font-size:clamp(32px,8.5vw,112px)}
+}
+
+@media (max-width:899px),(prefers-reduced-motion:reduce){
+.ttl-rail,.ttl-corridor-grid,.ttl-walk-cue{display:none!important}
+.ttl-corridor-viewport{height:auto!important;overflow:visible!important;perspective:none!important}
+.ttl-corridor-station{position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;filter:none!important;pointer-events:auto!important;display:block!important}
+.ttl-feat-btn{display:flex;flex-direction:column;gap:4px}
+}
+
 @media (prefers-reduced-motion:reduce){
 .ttl-flow-arrow path:first-child,.ttl-live i,.ttl-label::before,.ttl-view,.ttl-recent-row,.ttl-ledger li,.ttl-done-ic,.ttl-route-line path,.ttl-flow{animation:none}
-.ttl-btn,.ttl-acc,.ttl-stage-layer,.ttl-feat,.ttl-prod-panel,.ttl-sheet{transition:none}
+.ttl-btn,.ttl-acc,.ttl-stage-layer,.ttl-feat,.ttl-prod-panel,.ttl-sheet,.ttl-rail-btn i,.ttl-rail-tip{transition:none}
 .ttl-bigmark span{transform:none!important}
 }
 `

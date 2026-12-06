@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import App from "../../apps/landing/src/App"
 import { HeroPreviewDashboard } from "../../apps/landing/src/components/RecoverIQLanding"
 import { EscalationMeterSection } from "../../apps/landing/src/components/EscalationMeterSection"
@@ -67,5 +67,63 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     )
     expect(screen.getByText(/Maharashtra/i)).toBeInTheDocument()
     expect(screen.getByText(/guard_paid_closed/i)).toBeInTheDocument()
+  })
+
+  it("mounts 12 sequential [data-station] sections splitting hero-entry and console-stage, plus WaypointRail", () => {
+    const { container } = render(<App />)
+    const stations = Array.from(container.querySelectorAll("[data-station]")).map((el) =>
+      el.getAttribute("data-station"),
+    )
+    expect(stations).toEqual([
+      "hero-entry",
+      "console-stage",
+      "benefits",
+      "pillars",
+      "architecture-previews",
+      "coverage",
+      "pricing",
+      "faq",
+      "cta",
+      "operating",
+      "resources",
+      "footer",
+    ])
+
+    const hero = container.querySelector('[data-station="hero-entry"]')!
+    expect(hero.querySelector(".ttl-device-wrap")).toBeNull()
+    expect(screen.getByRole("navigation", { name: /section depth waypoints/i })).toBeInTheDocument()
+  })
+
+  it("routes WaypointRail clicks and focusin on background stations to scrollTo in desktop corridor mode", () => {
+    const origMatch = window.matchMedia
+    const origScrollTo = window.scrollTo
+    const scrollSpy = vi.fn()
+
+    window.scrollTo = scrollSpy as unknown as typeof window.scrollTo
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("min-width: 900px"),
+      media: q,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+
+    try {
+      const { unmount } = render(<App />)
+      fireEvent.click(screen.getByRole("button", { name: /05 simulator/i }))
+      expect(scrollSpy).toHaveBeenCalled()
+
+      scrollSpy.mockClear()
+      const dpdSlider = screen.getByRole("slider", { name: /days past due/i })
+      fireEvent.focusIn(dpdSlider)
+      expect(scrollSpy).toHaveBeenCalled()
+      unmount()
+    } finally {
+      window.matchMedia = origMatch
+      window.scrollTo = origScrollTo
+    }
   })
 })

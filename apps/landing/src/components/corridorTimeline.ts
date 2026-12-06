@@ -239,10 +239,8 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       el.style.pointerEvents = isActive ? "auto" : "none"
       if (isActive) {
         el.dataset.active = "true"
-        el.removeAttribute("aria-hidden")
       } else {
         delete el.dataset.active
-        el.setAttribute("aria-hidden", "true")
       }
     })
   }
@@ -365,7 +363,6 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
         el.style.transform = ""
         el.style.opacity = ""
         el.style.filter = ""
-        el.removeAttribute("aria-hidden")
         delete el.dataset.active
       })
     },
