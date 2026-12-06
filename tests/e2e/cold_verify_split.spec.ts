@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test"
 
 test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", () => {
-  test("Landing app isolates backend, updates Escalation Meter, renders unclipped footer, and links Staff Portal", async ({ page }) => {
+  test("Landing app isolates backend, navigates 3D corridor, updates Escalation Meter, and renders unclipped footer", async ({
+    page,
+  }, testInfo) => {
     const errors: string[] = []
     const forbiddenRequests: string[] = []
+    const isMobile = testInfo.project.name === "mobile"
 
     page.on("pageerror", (err) => errors.push(err.message))
     page.on("console", (msg) => {
@@ -21,6 +24,16 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     const staffLink = page.getByRole("link", { name: /staff (login|portal)/i }).first()
     await expect(staffLink).toHaveAttribute("href", /http:\/\/localhost:5174\/login/)
 
+    if (!isMobile) {
+      await expect(page.locator('[data-station="hero-entry"][data-active="true"]')).toBeVisible()
+      await page.getByRole("button", { name: /simulator/i }).click()
+      const previewsStation = page.locator('[data-station="architecture-previews"][data-active="true"]')
+      await expect(previewsStation).toBeVisible()
+      await expect(previewsStation).toHaveCSS("opacity", "1")
+    } else {
+      await expect(page.locator(".ttl-rail")).toBeHidden()
+    }
+
     const dpdSlider = page.getByRole("slider", { name: /days past due/i })
     const emiSlider = page.getByRole("slider", { name: /missed emis/i })
     await dpdSlider.fill("85")
@@ -28,11 +41,25 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     await expect(page.getByTestId("escalation-channel")).toContainText(/field/i)
     await expect(page.getByTestId("escalation-default-flag")).toContainText(/default flagged/i)
 
-    // Scroll full page to bottom and verify .ttl-bigmark letters render unclipped
+    if (!isMobile) {
+      await page.locator('.ttl-nav-links a[href="#faq"]').click()
+      const faqStation = page.locator('[data-station="faq"][data-active="true"]')
+      await expect(faqStation).toBeVisible()
+      await expect(faqStation).toHaveCSS("opacity", "1")
+    }
+
+    // Scroll full page to bottom and verify footer settles & .ttl-bigmark letters render unclipped
     await page.evaluate(async () => {
       window.scrollTo(0, document.body.scrollHeight)
-      await new Promise((r) => setTimeout(r, 500))
     })
+
+    if (!isMobile) {
+      const footerStation = page.locator('[data-station="footer"][data-active="true"]')
+      await expect(footerStation).toBeVisible()
+      await expect(footerStation).toHaveCSS("opacity", "1")
+    } else {
+      await page.waitForTimeout(450)
+    }
 
     const wordmarkRects = await page.evaluate(() => {
       const box = document.querySelector(".ttl-bigmark")

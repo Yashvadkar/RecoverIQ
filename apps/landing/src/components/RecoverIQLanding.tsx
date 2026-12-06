@@ -1364,7 +1364,7 @@ function Coverage({ title, limit, perBank, items, reduced, stationActive }: { ti
   const shown = useTween([c.covered * 0.62, Math.max(1, Math.round(c.banks * 0.35)), c.covered * 0.18], reduced, 700)
   const pos = positionOf(deposit, min, max)
   return (
-    <section className="ttl-sec ttl-cov ttl-corridor-station" data-sec="coverage" data-station="coverage" data-active={stationActive || undefined}>
+    <section className="ttl-sec ttl-cov ttl-corridor-station" data-sec="coverage" data-station="coverage">
       <div className="ttl-station-inner">
         <div className="ttl-wrap">
           <h2 className="ttl-h2 ttl-cov-title" data-ttl-rise>
@@ -1443,7 +1443,7 @@ function Pricing({ p, reduced, stationActive }: { p: NonNullable<TealTreasuryLan
   const bars = useTween([frag, annual ?? 0], reduced, 600)
   const top = Math.max(frag, annual ?? 0)
   return (
-    <section className="ttl-sec ttl-price ttl-corridor-station" data-sec="pricing" data-station="pricing" data-active={stationActive || undefined}>
+    <section className="ttl-sec ttl-price ttl-corridor-station" data-sec="pricing" data-station="pricing">
       <span className="ttl-price-glow" aria-hidden="true" />
       <div className="ttl-station-inner">
         <div className="ttl-wrap ttl-split">
@@ -1521,7 +1521,7 @@ function Faq({ f, stationActive }: { f: NonNullable<TealTreasuryLandingProps["fa
   const items = f.items ?? DEFAULT_FAQ
   const contact = f.contact ?? "team.aether@recoveriq.in"
   return (
-    <section className="ttl-sec ttl-faq ttl-corridor-station" data-sec="faq" data-station="faq" data-active={stationActive || undefined} aria-labelledby="ttl-faq-heading">
+    <section className="ttl-sec ttl-faq ttl-corridor-station" data-sec="faq" data-station="faq" aria-labelledby="ttl-faq-heading">
       <div className="ttl-station-inner">
         <div className="ttl-wrap ttl-split">
           <div className="ttl-label">{f.label ?? "FAQ"}</div>
@@ -1612,7 +1612,7 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
     setState(ok ? "done" : "error")
   }
   return (
-    <section className="ttl-sec ttl-cta-sec ttl-corridor-station" data-sec="get-started" data-station="cta" data-active={stationActive || undefined}>
+    <section className="ttl-sec ttl-cta-sec ttl-corridor-station" data-sec="get-started" data-station="cta">
       <div className="ttl-station-inner">
         <div className="ttl-wrap">
           <div className="ttl-cta" ref={cardRef}>
@@ -1988,11 +1988,11 @@ export default function TealTreasuryLanding({
     const q = gsap.utils.selector(root)
     const one = (s: string) => q(s)[0] as Element | undefined
 
-    // Clear subtle intro reveal on opening headline words and CTAs
-    const intro = gsap.timeline({ defaults: { ease: "power4.out" } })
+    // Crisp fast intro reveal on opening headline words and CTAs (no mask clipping)
+    const intro = gsap.timeline({ defaults: { ease: "power3.out" } })
     intro
-      .from(q(".ttl-hero-word"), { yPercent: 108, duration: 0.95, stagger: 0.045 })
-      .from(q(".ttl-hero-fade"), { y: 14, autoAlpha: 0, duration: 0.75, stagger: 0.07 }, "-=0.65")
+      .fromTo(q(".ttl-hero-word"), { y: 14, autoAlpha: 0.15 }, { y: 0, autoAlpha: 1, duration: 0.5, stagger: 0.03, clearProps: "transform,opacity,visibility" })
+      .fromTo(q(".ttl-hero-fade"), { y: 10, autoAlpha: 0.1 }, { y: 0, autoAlpha: 1, duration: 0.45, stagger: 0.05, clearProps: "transform,opacity,visibility" }, "-=0.3")
 
     let ctrl: CorridorController | null = null
     let mm: gsap.Context | null = null
@@ -2097,7 +2097,7 @@ export default function TealTreasuryLanding({
             <div ref={gridRef} className="ttl-corridor-grid" aria-hidden="true" />
             <div ref={stageRef} className="ttl-corridor-stage" onFocusCapture={handleStationFocusIn}>
               {/* 01 hero entry */}
-              <section className="ttl-hero ttl-corridor-station" data-sec="dashboard" data-station="hero-entry" data-active={corridorActive ? activeStation === "hero-entry" : undefined}>
+              <section className="ttl-hero ttl-corridor-station" data-sec="dashboard" data-station="hero-entry">
                 <span className="ttl-hero-glow" aria-hidden="true" />
                 <span className="ttl-hero-grid" aria-hidden="true" />
                 <div className="ttl-station-inner ttl-hero-inner">
@@ -2135,7 +2135,7 @@ export default function TealTreasuryLanding({
               </section>
 
               {/* 02 interactive recovery console */}
-              <section className="ttl-sec ttl-console-sec ttl-corridor-station" data-sec="console" data-station="console-stage" data-active={corridorActive ? activeStation === "console-stage" : undefined}>
+              <section className="ttl-sec ttl-console-sec ttl-corridor-station" data-sec="console" data-station="console-stage">
                 <div className="ttl-station-inner">
                   <div className="ttl-device-wrap">
                     <h2 className="visually-hidden">Interactive Recovery Console</h2>
@@ -2162,7 +2162,7 @@ export default function TealTreasuryLanding({
 
               {/* 03 benefits */}
               {benefits ? (
-                <section className="ttl-sec ttl-benefits ttl-corridor-station" data-sec="benefits" data-station="benefits" data-active={corridorActive ? activeStation === "benefits" : undefined}>
+                <section className="ttl-sec ttl-benefits ttl-corridor-station" data-sec="benefits" data-station="benefits">
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap ttl-split">
                       <div className="ttl-label">{benefits.label ?? "Benefits"}</div>
@@ -2185,7 +2185,7 @@ export default function TealTreasuryLanding({
 
               {/* 04 core pillars */}
               {features && featItems.length ? (
-                <section className="ttl-sec ttl-feats ttl-corridor-station" data-sec="features" data-station="pillars" data-active={corridorActive ? activeStation === "pillars" : undefined}>
+                <section className="ttl-sec ttl-feats ttl-corridor-station" data-sec="features" data-station="pillars">
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap">
                       <div className="ttl-label ttl-feat-label">{features.label ?? "Features"}</div>
@@ -2223,7 +2223,7 @@ export default function TealTreasuryLanding({
               ) : null}
 
               {/* 05 architecture previews */}
-              <section className="ttl-sec ttl-previews-sec ttl-corridor-station" data-sec="previews" data-station="architecture-previews" data-active={corridorActive ? activeStation === "architecture-previews" : undefined} aria-label="Interactive Product Architecture Previews">
+              <section className="ttl-sec ttl-previews-sec ttl-corridor-station" data-sec="previews" data-station="architecture-previews" aria-label="Interactive Product Architecture Previews">
                 <div className="ttl-station-inner">
                   <div className="ttl-wrap" style={{ display: "grid", gap: "1rem" }}>
                     <EscalationMeterSection portalUrl={portalUrl} />
@@ -2264,7 +2264,7 @@ export default function TealTreasuryLanding({
 
               {/* 10 operating dial */}
               {operating ? (
-                <section className="ttl-sec ttl-op-sec ttl-corridor-station" data-sec="operating" data-station="operating" data-active={corridorActive ? activeStation === "operating" : undefined}>
+                <section className="ttl-sec ttl-op-sec ttl-corridor-station" data-sec="operating" data-station="operating">
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap">
                       <div className="ttl-op">
@@ -2289,7 +2289,7 @@ export default function TealTreasuryLanding({
 
               {/* 11 resources */}
               {resources && resItems.length ? (
-                <section className="ttl-sec ttl-res ttl-corridor-station" data-sec="resources" data-station="resources" data-active={corridorActive ? activeStation === "resources" : undefined}>
+                <section className="ttl-sec ttl-res ttl-corridor-station" data-sec="resources" data-station="resources">
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap">
                       <h2 className="ttl-h2 ttl-res-title" data-ttl-rise>
@@ -2318,7 +2318,7 @@ export default function TealTreasuryLanding({
 
               {/* 12 footer */}
               {footer ? (
-                <footer className="ttl-foot ttl-corridor-station" data-sec="footer" data-station="footer" data-active={corridorActive ? activeStation === "footer" : undefined}>
+                <footer className="ttl-foot ttl-corridor-station" data-sec="footer" data-station="footer">
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap">
                       <div className="ttl-foot-grid">
@@ -2503,8 +2503,8 @@ const TTL_CSS = `
 .ttl-live i{width:6px;height:6px;border-radius:50%;background:currentColor;animation:ttl-pulse 1.8s ease-in-out infinite}
 @keyframes ttl-pulse{50%{opacity:.25}}
 .ttl-tabs-sm{display:none}
-.ttl-view{padding-top:18px;flex:1;min-height:0;display:flex;flex-direction:column;animation:ttl-in .55s cubic-bezier(.2,.8,.2,1)}
-@keyframes ttl-in{from{opacity:0;transform:translateY(10px);filter:blur(4px)}}
+.ttl-view{padding-top:18px;flex:1;min-height:0;display:flex;flex-direction:column;animation:ttl-in .4s cubic-bezier(.2,.8,.2,1)}
+@keyframes ttl-in{from{opacity:0;transform:translateY(8px)}}
 .ttl-ov-head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start}
 .ttl-ov-head .ttl-k{margin-top:14px}
 .ttl-total{font-size:clamp(26px,3.4vw,38px);letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px}
@@ -3027,11 +3027,17 @@ const TTL_CSS = `
 .ttl-root[data-corridor="on"] .ttl-corridor-viewport{position:relative;width:100%;height:calc(100dvh - 64px);overflow:hidden;perspective:1200px}
 .ttl-root[data-corridor="on"] .ttl-corridor-grid{display:block;position:absolute;left:-14%;right:-14%;bottom:-6%;height:48%;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;transform:perspective(620px) rotateX(68deg);transform-origin:50% 100%;opacity:.42;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 55%);mask-image:linear-gradient(180deg,transparent 0%,#000 55%)}
 .ttl-root[data-corridor="on"] .ttl-corridor-stage{position:relative;width:100%;height:100%;transform-style:preserve-3d}
-.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;will-change:transform,opacity,filter;backface-visibility:hidden}
+.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;will-change:transform,opacity;backface-visibility:hidden}
+.ttl-root[data-corridor="on"] .ttl-hero,.ttl-hero{isolation:isolate}
+.ttl-hero-glow{z-index:0!important;top:90px!important;opacity:.42!important}
+.ttl-hero-grid{z-index:0!important}
+.ttl-hero-inner{position:relative;z-index:2}
 .ttl-root[data-corridor="on"] .ttl-hero-inner{display:flex;align-items:center;justify-content:center}
 .ttl-root[data-corridor="on"] .ttl-station-inner{width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .ttl-root[data-corridor="on"] .ttl-station-inner::-webkit-scrollbar{display:none}
-.ttl-root[data-corridor="on"] .ttl-device-wrap{margin:0 auto;padding:0 24px}
+.ttl-root[data-corridor="on"] .ttl-device-wrap{margin:0 auto;padding:24px 28px 18px}
+.ttl-root[data-corridor="on"] .ttl-float{right:12px;top:0}
+.ttl-root[data-corridor="on"] .ttl-float.ttl-float-2{left:4px;top:auto;right:auto;bottom:-4px}
 .ttl-root[data-corridor="on"] .ttl-benefits{border-bottom:0}
 .ttl-root[data-corridor="on"] .ttl-stats{margin-top:44px}
 .ttl-root[data-corridor="on"] .ttl-feats{border-radius:0}
@@ -3074,6 +3080,9 @@ const TTL_CSS = `
 .ttl-rail,.ttl-corridor-grid,.ttl-walk-cue{display:none!important}
 .ttl-corridor-viewport{height:auto!important;overflow:visible!important;perspective:none!important}
 .ttl-corridor-station{position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;filter:none!important;pointer-events:auto!important;display:block!important}
+.ttl-hero{padding:44px 0 24px!important}
+.ttl-console-sec{padding:8px 0 56px!important}
+.ttl-console-sec .ttl-device-wrap{margin-top:0!important}
 .ttl-feat-btn{display:flex;flex-direction:column;gap:4px}
 }
 
