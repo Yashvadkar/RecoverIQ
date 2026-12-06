@@ -1,9 +1,10 @@
 import fs from "node:fs"
 import path from "node:path"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
+import { ScrollTrigger } from "gsap/ScrollTrigger"
 import App from "../../apps/landing/src/App"
-import { HeroPreviewDashboard } from "../../apps/landing/src/components/RecoverIQLanding"
+import RecoverIQLanding, { HeroPreviewDashboard } from "../../apps/landing/src/components/RecoverIQLanding"
 import { EscalationMeterSection } from "../../apps/landing/src/components/EscalationMeterSection"
 import { HalftoneSentimentCard } from "../../apps/landing/src/components/HalftoneSentimentCard"
 import { AuditLatticePreview } from "../../apps/landing/src/components/AuditLatticePreview"
@@ -122,6 +123,74 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
       expect(scrollSpy).toHaveBeenCalled()
       unmount()
     } finally {
+      window.matchMedia = origMatch
+      window.scrollTo = origScrollTo
+    }
+  })
+
+  it("omits empty hero-entry when hero={null} without missing-target GSAP churn", () => {
+    const origMatch = window.matchMedia
+    const origScrollTo = window.scrollTo
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("min-width: 900px"),
+      media: q,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+
+    try {
+      const { container, unmount } = render(<RecoverIQLanding hero={null} benefits={null} pricing={null} />)
+      expect(container.querySelector('[data-station="hero-entry"]')).toBeNull()
+      const stations = Array.from(container.querySelectorAll("[data-station]")).map((el) =>
+        el.getAttribute("data-station"),
+      )
+      expect(stations[0]).toBe("console-stage")
+      const rail = screen.getByRole("navigation", { name: /section depth waypoints/i })
+      expect(within(rail).queryByRole("button", { name: /overview/i })).toBeNull()
+      expect(within(rail).getByRole("button", { name: /01 console/i })).toBeInTheDocument()
+      unmount()
+    } finally {
+      window.matchMedia = origMatch
+      window.scrollTo = origScrollTo
+    }
+  })
+
+  it("preserves footer right clearance CSS and avoids ScrollTrigger rebuild on internal state updates", () => {
+    const origMatch = window.matchMedia
+    const origScrollTo = window.scrollTo
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("min-width: 900px"),
+      media: q,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+
+    const createSpy = vi.spyOn(ScrollTrigger, "create")
+    try {
+      const { container, unmount } = render(<RecoverIQLanding pricing={null} />)
+      const styleText = container.querySelector("style")?.textContent ?? ""
+      expect(styleText).not.toContain(".ttl-foot{border-top:0;padding:20px 0 0}")
+      expect(styleText).toContain(".ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}")
+
+      const callsAfterMount = createSpy.mock.calls.length
+      expect(callsAfterMount).toBe(1)
+
+      // Trigger internal state change via Dashboard tab switch (leaves optional props defaulted as `= {}`)
+      fireEvent.click(screen.getByRole("button", { name: /^cases$/i }))
+      expect(createSpy).toHaveBeenCalledTimes(callsAfterMount)
+      unmount()
+    } finally {
+      createSpy.mockRestore()
       window.matchMedia = origMatch
       window.scrollTo = origScrollTo
     }

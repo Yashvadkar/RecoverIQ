@@ -5,6 +5,7 @@ import {
   findActiveFeatureBeat,
   findActiveStationIndex,
   resolveStationKey,
+  resolveStationTargetProgress,
 } from "../../apps/landing/src/components/corridorTimeline"
 
 describe("corridorTimeline math & station registry", () => {
@@ -58,5 +59,31 @@ describe("corridorTimeline math & station registry", () => {
     expect(findActiveFeatureBeat(pillars, pillars.beatCenters[0], 3)).toBe(0)
     expect(findActiveFeatureBeat(pillars, pillars.beatCenters[1], 3)).toBe(1)
     expect(findActiveFeatureBeat(pillars, pillars.beatCenters[2], 3)).toBe(2)
+  })
+
+  it("keeps S0 active past dwellEndProgress until the visual crossfade midpoint before S1", () => {
+    const allIds = CORRIDOR_STATION_CATALOG.map((s) => s.id)
+    const layout = computeCorridorLayout(allIds)
+    const s0 = layout.slices[0]
+    const s1 = layout.slices[1]
+
+    // Immediately after S0 dwell ends (still before S1 even begins approaching), S0 must stay active
+    expect(findActiveStationIndex(layout.slices, s0.dwellEndProgress + 0.001)).toBe(0)
+    // Midway between S0 dwellEnd and S1 dwellStart sits the balanced crossfade boundary
+    const midpoint = (s0.dwellEndProgress + s1.dwellStartProgress) / 2
+    expect(findActiveStationIndex(layout.slices, midpoint - 0.002)).toBe(0)
+    expect(findActiveStationIndex(layout.slices, midpoint + 0.002)).toBe(1)
+  })
+
+  it("resolveStationTargetProgress targets Beat 01/03 for multi-beat stations rather than Beat 02", () => {
+    const allIds = CORRIDOR_STATION_CATALOG.map((s) => s.id)
+    const layout = computeCorridorLayout(allIds)
+    const pillars = layout.slices.find((s) => s.id === "pillars")!
+    const footer = layout.slices[layout.slices.length - 1]
+
+    expect(resolveStationTargetProgress(layout.slices[0], layout.slices.length)).toBe(0)
+    expect(resolveStationTargetProgress(pillars, layout.slices.length)).toBe(pillars.beatCenters[0])
+    expect(resolveStationTargetProgress(pillars, layout.slices.length)).not.toBe(pillars.dwellCenterProgress)
+    expect(resolveStationTargetProgress(footer, layout.slices.length)).toBe(1)
   })
 })

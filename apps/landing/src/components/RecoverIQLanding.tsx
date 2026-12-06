@@ -1853,7 +1853,8 @@ export default function TealTreasuryLanding({
   const resItems = resources?.items ?? DEFAULT_RESOURCES
 
   const mountedStations = React.useMemo(() => {
-    const enabled = new Set<string>(["hero-entry", "console-stage", "architecture-previews"])
+    const enabled = new Set<string>(["console-stage", "architecture-previews"])
+    if (h) enabled.add("hero-entry")
     if (benefits) enabled.add("benefits")
     if (features && featItems.length) enabled.add("pillars")
     if (coverage) enabled.add("coverage")
@@ -1864,7 +1865,8 @@ export default function TealTreasuryLanding({
     if (resources && resItems.length) enabled.add("resources")
     if (footer) enabled.add("footer")
     return CORRIDOR_STATION_CATALOG.filter((s) => enabled.has(s.id))
-  }, [benefits, features, featItems.length, coverage, pricing, faq, cta, operating, resources, resItems.length, footer])
+  }, [h, benefits, features, featItems.length, coverage, pricing, faq, cta, operating, resources, resItems.length, footer])
+  const mountedKey = mountedStations.map((s) => s.id).join(",")
 
   // scroll within the page; in desktop corridor mode, route anchors through timeline offsets
   const go = React.useCallback(
@@ -1990,9 +1992,14 @@ export default function TealTreasuryLanding({
 
     // Crisp fast intro reveal on opening headline words and CTAs (no mask clipping)
     const intro = gsap.timeline({ defaults: { ease: "power3.out" } })
-    intro
-      .fromTo(q(".ttl-hero-word"), { y: 14, autoAlpha: 0.15 }, { y: 0, autoAlpha: 1, duration: 0.5, stagger: 0.03, clearProps: "transform,opacity,visibility" })
-      .fromTo(q(".ttl-hero-fade"), { y: 10, autoAlpha: 0.1 }, { y: 0, autoAlpha: 1, duration: 0.45, stagger: 0.05, clearProps: "transform,opacity,visibility" }, "-=0.3")
+    const heroWords = q(".ttl-hero-word")
+    const heroFades = q(".ttl-hero-fade")
+    if (heroWords.length) {
+      intro.fromTo(heroWords, { y: 14, autoAlpha: 0.15 }, { y: 0, autoAlpha: 1, duration: 0.5, stagger: 0.03, clearProps: "transform,opacity,visibility" })
+    }
+    if (heroFades.length) {
+      intro.fromTo(heroFades, { y: 10, autoAlpha: 0.1 }, { y: 0, autoAlpha: 1, duration: 0.45, stagger: 0.05, clearProps: "transform,opacity,visibility" }, heroWords.length ? "-=0.3" : 0)
+    }
 
     let ctrl: CorridorController | null = null
     let mm: gsap.Context | null = null
@@ -2020,7 +2027,8 @@ export default function TealTreasuryLanding({
     } else {
       corridorCtrlRef.current = null
       mm = gsap.context(() => {
-        gsap.fromTo(q(".ttl-progress"), { scaleX: 0 }, { scaleX: 1, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 } })
+        const prog = q(".ttl-progress")
+        if (prog.length) gsap.fromTo(prog, { scaleX: 0 }, { scaleX: 1, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 } })
         const device = one(".ttl-device")
         if (device)
           gsap.fromTo(
@@ -2029,17 +2037,21 @@ export default function TealTreasuryLanding({
             { scale: 1, opacity: 1, ease: "none", scrollTrigger: { trigger: one(".ttl-device-wrap"), start: "top 92%", end: "top 40%", scrub: 0.6 } },
           )
         const words = q(".ttl-bword")
-        if (words.length)
+        if (words.length && one(".ttl-benefits-text"))
           gsap.fromTo(words, { opacity: 0.2 }, { opacity: 1, stagger: 0.04, ease: "none", scrollTrigger: { trigger: one(".ttl-benefits-text"), start: "top 85%", end: "bottom 50%", scrub: true } })
-        gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 1, ease: "power3.inOut", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-stats"), start: "top 88%", once: true } })
+        if (q(".ttl-stat-rule").length && one(".ttl-stats"))
+          gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 1, ease: "power3.inOut", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-stats"), start: "top 88%", once: true } })
         const rise = q("[data-ttl-rise]")
-        gsap.set(rise, { y: 20, scale: 0.96, autoAlpha: 0 })
-        ScrollTrigger.batch(rise, {
-          start: "top 92%",
-          once: true,
-          onEnter: (els) => gsap.to(els, { y: 0, scale: 1, autoAlpha: 1, duration: 0.75, ease: "power3.out", stagger: 0.06, overwrite: true }),
-        })
-        gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-price-list"), start: "top 85%", once: true } })
+        if (rise.length) {
+          gsap.set(rise, { y: 20, scale: 0.96, autoAlpha: 0 })
+          ScrollTrigger.batch(rise, {
+            start: "top 92%",
+            once: true,
+            onEnter: (els) => gsap.to(els, { y: 0, scale: 1, autoAlpha: 1, duration: 0.75, ease: "power3.out", stagger: 0.06, overwrite: true }),
+          })
+        }
+        if (q(".ttl-price-check path").length && one(".ttl-price-list"))
+          gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-price-list"), start: "top 85%", once: true } })
       }, root)
     }
 
@@ -2060,7 +2072,7 @@ export default function TealTreasuryLanding({
       corridorCtrlRef.current = null
       mm?.revert()
     }
-  }, [wide, reduced, benefits, features, coverage, pricing, faq, cta, operating, resources, footer])
+  }, [wide, reduced, mountedKey])
 
   const style = {
     "--ttl-h": height,
@@ -2097,11 +2109,11 @@ export default function TealTreasuryLanding({
             <div ref={gridRef} className="ttl-corridor-grid" aria-hidden="true" />
             <div ref={stageRef} className="ttl-corridor-stage" onFocusCapture={handleStationFocusIn}>
               {/* 01 hero entry */}
-              <section className="ttl-hero ttl-corridor-station" data-sec="dashboard" data-station="hero-entry">
-                <span className="ttl-hero-glow" aria-hidden="true" />
-                <span className="ttl-hero-grid" aria-hidden="true" />
-                <div className="ttl-station-inner ttl-hero-inner">
-                  {h ? (
+              {h ? (
+                <section className="ttl-hero ttl-corridor-station" data-sec="dashboard" data-station="hero-entry">
+                  <span className="ttl-hero-glow" aria-hidden="true" />
+                  <span className="ttl-hero-grid" aria-hidden="true" />
+                  <div className="ttl-station-inner ttl-hero-inner">
                     <div className="ttl-wrap ttl-hero-head">
                       <h1 className="ttl-h1">
                         {markedWords(heroTitle).map((w, i, all) => (
@@ -2130,9 +2142,9 @@ export default function TealTreasuryLanding({
                         <Icon d={I.down} size={14} />
                       </button>
                     </div>
-                  ) : null}
-                </div>
-              </section>
+                  </div>
+                </section>
+              ) : null}
 
               {/* 02 interactive recovery console */}
               <section className="ttl-sec ttl-console-sec ttl-corridor-station" data-sec="console" data-station="console-stage">
@@ -3058,7 +3070,7 @@ const TTL_CSS = `
 .ttl-root[data-corridor="on"] .ttl-faq-list summary{padding:12px 0;font-size:14px}
 .ttl-root[data-corridor="on"] .ttl-faq-list p{padding:0 36px 12px 0;font-size:13.5px}
 .ttl-root[data-corridor="on"] .ttl-op-sec,.ttl-root[data-corridor="on"] .ttl-cta-sec,.ttl-root[data-corridor="on"] .ttl-res{padding-top:16px;padding-bottom:16px}
-.ttl-root[data-corridor="on"] .ttl-foot{border-top:0;padding:20px 0 0}
+.ttl-root[data-corridor="on"] .ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}
 .ttl-root[data-corridor="on"] .ttl-foot-bar{margin-top:22px;padding:12px 0}
 .ttl-root[data-corridor="on"] .ttl-bigmark{margin-top:14px;font-size:clamp(38px,10.5vw,152px);padding:.04em 0 .12em}
 }

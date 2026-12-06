@@ -182,7 +182,7 @@ export function computeCorridorLayout(mountedIds: string[]): CorridorLayout {
   return { totalScrollPx, slices, snapTargets }
 }
 
-/** Resolves whichever station is active in Z=0 dwell (or nearest during brief cross-fades). */
+/** Resolves whichever station is active in Z=0 dwell (or nearest dwell boundary during cross-fades). */
 export function findActiveStationIndex(slices: StationSlice[], progress: number): number {
   if (slices.length === 0) return -1
   const p = clamp01(progress)
@@ -198,13 +198,26 @@ export function findActiveStationIndex(slices: StationSlice[], progress: number)
   let bestIdx = 0
   let bestDist = Infinity
   for (const slice of slices) {
-    const d = Math.abs(p - slice.dwellCenterProgress)
+    const d =
+      p < slice.dwellStartProgress
+        ? slice.dwellStartProgress - p
+        : p > slice.dwellEndProgress
+          ? p - slice.dwellEndProgress
+          : 0
     if (d < bestDist) {
       bestDist = d
       bestIdx = slice.index
     }
   }
   return bestIdx
+}
+
+/** Computes the normalized timeline fraction for jumping cleanly into a station (landing on Beat 01 for multi-beat stations). */
+export function resolveStationTargetProgress(slice: StationSlice, totalSlices: number): number {
+  if (slice.index === 0) return 0
+  if (slice.index === totalSlices - 1) return 1
+  if (slice.beatCenters.length > 0) return slice.beatCenters[0]
+  return slice.dwellCenterProgress
 }
 
 /** Maps corridor progress inside the `pillars` dwell plateau to feature scene index `0..beatCount-1`. */
@@ -347,8 +360,7 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
     const slice = sliceById.get(resolved)
     if (!slice) return false
 
-    const targetProgress =
-      slice.index === 0 ? 0 : slice.index === layout.slices.length - 1 ? 1 : slice.dwellCenterProgress
+    const targetProgress = resolveStationTargetProgress(slice, layout.slices.length)
     const targetY = Math.round(trigger.start + targetProgress * (trigger.end - trigger.start))
 
     jumpTween?.kill()
