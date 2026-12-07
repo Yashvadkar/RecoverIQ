@@ -39,7 +39,7 @@ export interface CorridorTimelineOptions {
 
 export interface CorridorController {
   slices: StationSlice[]
-  scrollToStation: (rawId: string, behavior?: ScrollBehavior) => boolean
+  scrollToStation: (rawId: string, behavior?: ScrollBehavior, beatIndex?: number) => boolean
   refresh: () => void
   destroy: () => void
 }
@@ -212,11 +212,14 @@ export function findActiveStationIndex(slices: StationSlice[], progress: number)
   return bestIdx
 }
 
-/** Computes the normalized timeline fraction for jumping cleanly into a station (landing on Beat 01 for multi-beat stations). */
-export function resolveStationTargetProgress(slice: StationSlice, totalSlices: number): number {
+/** Computes the normalized timeline fraction for jumping cleanly into a station (landing on Beat 01 or specified beat for multi-beat stations). */
+export function resolveStationTargetProgress(slice: StationSlice, totalSlices: number, beatIndex = 0): number {
   if (slice.index === 0) return 0
   if (slice.index === totalSlices - 1) return 1
-  if (slice.beatCenters.length > 0) return slice.beatCenters[0]
+  if (slice.beatCenters.length > 0) {
+    const safeIdx = Math.min(slice.beatCenters.length - 1, Math.max(0, beatIndex))
+    return slice.beatCenters[safeIdx]
+  }
   return slice.dwellCenterProgress
 }
 
@@ -278,12 +281,12 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
     if (isFirst) {
       gsap.set(el, { z: 0, scale: 1, opacity: 1 })
     } else {
-      gsap.set(el, { z: -780, scale: 0.62, opacity: 0 })
+      gsap.set(el, { z: -860, scale: 0.62, opacity: 0 })
       const approachDur = Math.max(0.005, slice.dwellStartProgress - slice.startProgress)
       tl.fromTo(
         el,
-        { z: isLast ? -620 : -780, scale: isLast ? 0.72 : 0.62, opacity: 0 },
-        { z: 0, scale: 1, opacity: 1, ease: "power2.out", duration: approachDur, immediateRender: false },
+        { z: isLast ? -680 : -860, scale: isLast ? 0.72 : 0.62, opacity: 0 },
+        { z: 0, scale: 1, opacity: 1, ease: "sine.out", duration: approachDur, immediateRender: false },
         slice.startProgress,
       )
     }
@@ -292,7 +295,7 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       const exitDur = Math.max(0.005, slice.endProgress - slice.dwellEndProgress)
       tl.to(
         el,
-        { z: 340, scale: 1.12, opacity: 0, ease: "power2.in", duration: exitDur, immediateRender: false },
+        { z: 360, scale: 1.12, opacity: 0, ease: "sine.in", duration: exitDur, immediateRender: false },
         slice.dwellEndProgress,
       )
     }
@@ -304,30 +307,15 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
   const pillarsSlice = sliceById.get("pillars")
   const opSlice = sliceById.get("operating")
   let jumpTween: gsap.core.Tween | null = null
-  let suppressSnapUntil = 0
 
   const trigger = ScrollTrigger.create({
     trigger: runway,
     pin: viewport,
     start: "top 64px",
     end: `+=${Math.max(900, layout.totalScrollPx)}`,
-    scrub: 0.35,
+    scrub: 0.75,
     anticipatePin: 1,
     animation: tl,
-    snap:
-      layout.snapTargets.length > 1
-        ? {
-            snapTo: (value: number) => {
-              if (performance.now() < suppressSnapUntil) return value
-              if (value <= 0.01) return 0
-              if (value >= 0.99) return 1
-              return gsap.utils.snap(layout.snapTargets, value)
-            },
-            duration: { min: 0.2, max: 0.45 },
-            delay: 0.12,
-            ease: "power2.out",
-          }
-        : undefined,
     onUpdate: (self) => {
       const p = self.progress
       const activeIdx = findActiveStationIndex(layout.slices, p)
@@ -355,19 +343,18 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
     },
   })
 
-  const scrollToStation = (rawId: string, behavior: ScrollBehavior = "smooth"): boolean => {
+  const scrollToStation = (rawId: string, behavior: ScrollBehavior = "smooth", beatIndex = 0): boolean => {
     const resolved = resolveStationKey(rawId)
     const slice = sliceById.get(resolved)
     if (!slice) return false
 
-    const targetProgress = resolveStationTargetProgress(slice, layout.slices.length)
+    const targetProgress = resolveStationTargetProgress(slice, layout.slices.length, beatIndex)
     const targetY = Math.round(trigger.start + targetProgress * (trigger.end - trigger.start))
 
     jumpTween?.kill()
     jumpTween = null
 
     if (behavior === "auto" || typeof window === "undefined") {
-      suppressSnapUntil = performance.now() + 250
       window.scrollTo({ top: targetY, behavior: "auto" })
       trigger.update()
       return true
@@ -375,21 +362,18 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
 
     const proxy = { y: window.scrollY }
     let expectedY = Math.round(proxy.y)
-    suppressSnapUntil = performance.now() + 700
     window.scrollTo({ top: expectedY, behavior: "auto" })
     jumpTween = gsap.to(proxy, {
       y: targetY,
-      duration: 0.46,
+      duration: 0.55,
       ease: "power2.inOut",
       onUpdate: () => {
         // Yield immediately if a user wheel gesture or external scrollTo moved the page away
         if (Math.abs(window.scrollY - expectedY) > 40) {
-          suppressSnapUntil = 0
           jumpTween?.kill()
           jumpTween = null
           return
         }
-        suppressSnapUntil = performance.now() + 300
         expectedY = Math.round(proxy.y)
         window.scrollTo({ top: expectedY, behavior: "auto" })
       },
@@ -397,7 +381,6 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
         if (Math.abs(window.scrollY - expectedY) <= 40) {
           window.scrollTo({ top: targetY, behavior: "auto" })
         }
-        suppressSnapUntil = performance.now() + 200
         jumpTween = null
       },
     })

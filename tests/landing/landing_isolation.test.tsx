@@ -181,6 +181,14 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
       const styleText = container.querySelector("style")?.textContent ?? ""
       expect(styleText).not.toContain(".ttl-foot{border-top:0;padding:20px 0 0}")
       expect(styleText).toContain(".ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}")
+      expect(styleText).not.toContain("overscroll-behavior:contain")
+      expect(styleText).toContain(".ttl-root[data-corridor=\"on\"] .ttl-feat:not([data-on])")
+      expect(styleText).toContain("visibility:hidden")
+
+      // Exactly 1 Pillar article has data-on active at any time
+      const activePillars = Array.from(container.querySelectorAll(".ttl-feat[data-on]"))
+      expect(activePillars).toHaveLength(1)
+      expect(activePillars[0].getAttribute("data-feat")).toBe("0")
 
       const callsAfterMount = createSpy.mock.calls.length
       expect(callsAfterMount).toBe(1)

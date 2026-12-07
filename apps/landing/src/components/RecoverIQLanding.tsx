@@ -2215,18 +2215,36 @@ export default function TealTreasuryLanding({
                           </div>
                         </div>
                         <div className="ttl-feat-copy">
-                          {featItems.map((f, i) => (
-                            <article key={f.title} className="ttl-feat" data-feat={i} data-on={feat === i || undefined}>
-                              <div className="ttl-feat-inline">
-                                <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
-                              </div>
-                              <button type="button" className="ttl-feat-btn" onClick={() => setFeat(i)} aria-current={feat === i ? "step" : undefined}>
+                          <div className="ttl-feat-panels">
+                            {featItems.map((f, i) => (
+                              <article key={f.title} className="ttl-feat" data-feat={i} data-on={feat === i || undefined} aria-hidden={corridorActive && feat !== i ? true : undefined}>
+                                <div className="ttl-feat-inline">
+                                  <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
+                                </div>
                                 <span className="ttl-feat-n">{String(i + 1).padStart(2, "0")}</span>
                                 <h3 className="ttl-h3 ttl-feat-title">{f.title}</h3>
+                                <p>{f.text}</p>
+                              </article>
+                            ))}
+                          </div>
+                          <div className="ttl-feat-steps" role="tablist" aria-label="Core pillars steps">
+                            {featItems.map((f, i) => (
+                              <button
+                                key={f.title}
+                                type="button"
+                                role="tab"
+                                aria-selected={feat === i}
+                                className="ttl-feat-step"
+                                data-on={feat === i || undefined}
+                                onClick={() => {
+                                  setFeat(i)
+                                  corridorCtrlRef.current?.scrollToStation("pillars", reduced ? "auto" : "smooth", i)
+                                }}
+                              >
+                                {String(i + 1).padStart(2, "0")}
                               </button>
-                              <p>{f.text}</p>
-                            </article>
-                          ))}
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -3045,8 +3063,7 @@ const TTL_CSS = `
 .ttl-hero-grid{z-index:0!important}
 .ttl-hero-inner{position:relative;z-index:2}
 .ttl-root[data-corridor="on"] .ttl-hero-inner{display:flex;align-items:center;justify-content:center}
-.ttl-root[data-corridor="on"] .ttl-station-inner{width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
-.ttl-root[data-corridor="on"] .ttl-station-inner::-webkit-scrollbar{display:none}
+.ttl-root[data-corridor="on"] .ttl-station-inner{width:100%;max-height:100%;overflow:visible}
 .ttl-root[data-corridor="on"] .ttl-device-wrap{margin:0 auto;padding:24px 28px 18px}
 .ttl-root[data-corridor="on"] .ttl-float{right:12px;top:0}
 .ttl-root[data-corridor="on"] .ttl-float.ttl-float-2{left:4px;top:auto;right:auto;bottom:-4px}
@@ -3056,9 +3073,16 @@ const TTL_CSS = `
 .ttl-root[data-corridor="on"] .ttl-feat-label{margin-bottom:14px}
 .ttl-root[data-corridor="on"] .ttl-feat-grid{gap:48px;align-items:center}
 .ttl-root[data-corridor="on"] .ttl-stage{position:relative;top:auto;height:min(490px,calc(100dvh - 175px))}
-.ttl-root[data-corridor="on"] .ttl-feat-copy{gap:12px;justify-content:center}
-.ttl-root[data-corridor="on"] .ttl-feat{min-height:0;padding:14px 16px;border-radius:12px;border:1px solid transparent;opacity:.48;transition:opacity .35s,border-color .35s,background-color .35s}
-.ttl-root[data-corridor="on"] .ttl-feat[data-on]{opacity:1;background:var(--ttl-paper);border-color:var(--ttl-rule)}
+.ttl-root[data-corridor="on"] .ttl-feat-copy{display:flex;flex-direction:column;gap:18px;justify-content:center}
+.ttl-root[data-corridor="on"] .ttl-feat-panels{display:grid;perspective:900px}
+.ttl-root[data-corridor="on"] .ttl-feat{grid-area:1 / 1;min-height:0;padding:28px;border-radius:16px;background:var(--ttl-paper);border:1px solid var(--ttl-rule)}
+.ttl-root[data-corridor="on"] .ttl-feat:not([data-on]){opacity:0;visibility:hidden;pointer-events:none;transform:translateZ(48px) scale(1.02);transition:none}
+.ttl-root[data-corridor="on"] .ttl-feat[data-on]{opacity:1;visibility:visible;pointer-events:auto;transform:none;z-index:1;transition:opacity .38s cubic-bezier(.2,.8,.2,1),transform .44s cubic-bezier(.2,.8,.2,1)}
+.ttl-feat-steps{display:none}
+.ttl-root[data-corridor="on"] .ttl-feat-steps{display:inline-flex;align-items:center;gap:8px;align-self:flex-start}
+.ttl-root[data-corridor="on"] .ttl-feat-step{padding:5px 12px;border-radius:999px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);font-size:12px;font-variant-numeric:tabular-nums;color:var(--ttl-muted);transition:border-color .2s,color .2s,background-color .2s}
+.ttl-root[data-corridor="on"] .ttl-feat-step:hover{color:var(--ttl-ink);border-color:var(--ttl-ink)}
+.ttl-root[data-corridor="on"] .ttl-feat-step[data-on]{background:var(--ttl-accent);border-color:var(--ttl-accent);color:var(--ttl-accent-ink)}
 .ttl-root[data-corridor="on"] .ttl-cov{border-top:0}
 .ttl-root[data-corridor="on"] .ttl-cov-items{margin-top:24px}
 .ttl-root[data-corridor="on"] .ttl-cov-calc{margin-top:22px;padding:24px;gap:32px}
@@ -3089,13 +3113,14 @@ const TTL_CSS = `
 }
 
 @media (max-width:899px),(prefers-reduced-motion:reduce){
-.ttl-rail,.ttl-corridor-grid,.ttl-walk-cue{display:none!important}
+.ttl-rail,.ttl-corridor-grid,.ttl-walk-cue,.ttl-feat-steps{display:none!important}
 .ttl-corridor-viewport{height:auto!important;overflow:visible!important;perspective:none!important}
 .ttl-corridor-station{position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;filter:none!important;pointer-events:auto!important;display:block!important}
+.ttl-feat-panels{display:flex!important;flex-direction:column;perspective:none!important}
+.ttl-feat{opacity:1!important;visibility:visible!important;pointer-events:auto!important;transform:none!important;background:transparent!important;border:0!important}
 .ttl-hero{padding:44px 0 24px!important}
 .ttl-console-sec{padding:8px 0 56px!important}
 .ttl-console-sec .ttl-device-wrap{margin-top:0!important}
-.ttl-feat-btn{display:flex;flex-direction:column;gap:4px}
 }
 
 @media (prefers-reduced-motion:reduce){

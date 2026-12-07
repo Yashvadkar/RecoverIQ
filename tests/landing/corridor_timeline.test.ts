@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { gsap } from "gsap"
+import { ScrollTrigger } from "gsap/ScrollTrigger"
 import {
   CORRIDOR_STATION_CATALOG,
+  buildCorridorMasterTimeline,
   computeCorridorLayout,
   findActiveFeatureBeat,
   findActiveStationIndex,
@@ -85,5 +88,47 @@ describe("corridorTimeline math & station registry", () => {
     expect(resolveStationTargetProgress(pillars, layout.slices.length)).toBe(pillars.beatCenters[0])
     expect(resolveStationTargetProgress(pillars, layout.slices.length)).not.toBe(pillars.dwellCenterProgress)
     expect(resolveStationTargetProgress(footer, layout.slices.length)).toBe(1)
+  })
+
+  it("configures continuous non-snapping smooth Scrub (scrub >= 0.7) without wheel-fighting snap", () => {
+    gsap.registerPlugin(ScrollTrigger)
+    const createSpy = vi.spyOn(ScrollTrigger, "create")
+    const origScrollTo = window.scrollTo
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+
+    const runway = document.createElement("div")
+    const viewport = document.createElement("div")
+    const stations = CORRIDOR_STATION_CATALOG.map((meta) => {
+      const el = document.createElement("section")
+      el.dataset.station = meta.id
+      viewport.appendChild(el)
+      return el
+    })
+    runway.appendChild(viewport)
+    document.body.appendChild(runway)
+
+    try {
+      const ctrl = buildCorridorMasterTimeline({
+        gsap,
+        ScrollTrigger,
+        runway,
+        viewport,
+        stations,
+        gridEl: null,
+        progressEl: null,
+        onStationChange: () => {},
+        onFeatureBeatChange: () => {},
+        onDialProgress: () => {},
+      })
+      const vars = createSpy.mock.calls[createSpy.mock.calls.length - 1]?.[0] as { scrub?: number; snap?: unknown }
+      expect(typeof vars.scrub).toBe("number")
+      expect(vars.scrub!).toBeGreaterThanOrEqual(0.7)
+      expect(vars.snap).toBeUndefined()
+      ctrl.destroy()
+    } finally {
+      createSpy.mockRestore()
+      window.scrollTo = origScrollTo
+      runway.remove()
+    }
   })
 })
