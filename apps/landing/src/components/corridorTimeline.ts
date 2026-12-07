@@ -249,6 +249,22 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
   let currentActiveId = layout.slices[0]?.id ?? "hero-entry"
   let currentBeat = 0
 
+  const isStationPromoted: Array<boolean | null> = layout.slices.map(() => null)
+  const syncStationWindow = (p: number, activeId: string) => {
+    for (let i = 0; i < orderedEls.length; i++) {
+      const el = orderedEls[i]
+      const slice = sliceById.get(el.dataset.station ?? "")
+      if (!slice) continue
+      const inWindow =
+        slice.id === activeId ||
+        (p >= slice.startProgress - 0.015 && p <= slice.endProgress + 0.015)
+      if (isStationPromoted[i] !== inWindow) {
+        isStationPromoted[i] = inWindow
+        el.style.willChange = inWindow ? "transform, opacity" : "auto"
+      }
+    }
+  }
+
   const syncStationInteractivity = (activeId: string) => {
     orderedEls.forEach((el) => {
       const isActive = el.dataset.station === activeId
@@ -266,10 +282,16 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
   tl.to({}, { duration: 1 }, 0)
 
   if (gridEl) {
-    tl.fromTo(gridEl, { backgroundPositionY: "0px" }, { backgroundPositionY: "360px", ease: "none", duration: 1 }, 0)
+    // Animate GPU transform instead of backgroundPositionY to avoid main-thread floor grid repaints per scroll frame.
+    tl.fromTo(
+      gridEl,
+      { y: 0, rotationX: 68, transformPerspective: 620, transformOrigin: "50% 100%" },
+      { y: 128, rotationX: 68, transformPerspective: 620, transformOrigin: "50% 100%", ease: "none", force3D: true, duration: 1 },
+      0,
+    )
   }
   if (progressEl) {
-    tl.fromTo(progressEl, { scaleX: 0 }, { scaleX: 1, ease: "none", duration: 1 }, 0)
+    tl.fromTo(progressEl, { scaleX: 0 }, { scaleX: 1, ease: "none", force3D: true, duration: 1 }, 0)
   }
 
   orderedEls.forEach((el, idx) => {
@@ -279,14 +301,14 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
     const isLast = idx === orderedEls.length - 1
 
     if (isFirst) {
-      gsap.set(el, { z: 0, scale: 1, opacity: 1 })
+      gsap.set(el, { z: 0, scale: 1, opacity: 1, force3D: true })
     } else {
-      gsap.set(el, { z: -860, scale: 0.62, opacity: 0 })
+      gsap.set(el, { z: -860, scale: 0.62, opacity: 0, force3D: true })
       const approachDur = Math.max(0.005, slice.dwellStartProgress - slice.startProgress)
       tl.fromTo(
         el,
         { z: isLast ? -680 : -860, scale: isLast ? 0.72 : 0.62, opacity: 0 },
-        { z: 0, scale: 1, opacity: 1, ease: "sine.out", duration: approachDur, immediateRender: false },
+        { z: 0, scale: 1, opacity: 1, ease: "sine.out", force3D: true, duration: approachDur, immediateRender: false },
         slice.startProgress,
       )
     }
@@ -295,13 +317,14 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       const exitDur = Math.max(0.005, slice.endProgress - slice.dwellEndProgress)
       tl.to(
         el,
-        { z: 360, scale: 1.12, opacity: 0, ease: "sine.in", duration: exitDur, immediateRender: false },
+        { z: 360, scale: 1.12, opacity: 0, ease: "sine.in", force3D: true, duration: exitDur, immediateRender: false },
         slice.dwellEndProgress,
       )
     }
   })
 
   syncStationInteractivity(currentActiveId)
+  syncStationWindow(0, currentActiveId)
   opts.onStationChange(currentActiveId, 0)
 
   const pillarsSlice = sliceById.get("pillars")
@@ -325,8 +348,9 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       if (activeId !== currentActiveId) {
         currentActiveId = activeId
         syncStationInteractivity(activeId)
+        opts.onStationChange(activeId, p)
       }
-      opts.onStationChange(activeId, p)
+      syncStationWindow(p, activeId)
 
       if (pillarsSlice && p >= pillarsSlice.startProgress && p <= pillarsSlice.endProgress) {
         const beat = findActiveFeatureBeat(pillarsSlice, p, 3)
@@ -398,11 +422,15 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       tl.kill()
       orderedEls.forEach((el) => {
         el.style.pointerEvents = ""
+        el.style.willChange = ""
         el.style.transform = ""
         el.style.opacity = ""
         el.style.filter = ""
         delete el.dataset.active
       })
+      if (gridEl) {
+        gridEl.style.transform = ""
+      }
     },
   }
 }

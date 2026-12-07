@@ -59,7 +59,105 @@ export type TtlFaq = { q: string; a: string }
 
 export type TtlResourceArt = "dashboard" | "report" | "line" | "multi"
 
-export type TtlResource = { title: string; tag: string; art?: TtlResourceArt; href?: string }
+export type TtlResource = {
+  title: string
+  tag: string
+  art?: TtlResourceArt
+  href?: string
+  summary?: string
+  points?: string[]
+}
+
+export type TtlBriefModal = {
+  eyebrow: string
+  title: string
+  body: string
+  points?: string[]
+  actionLabel?: string
+  actionHref?: string
+}
+
+const DEFAULT_RESOURCE_DETAILS: Record<string, { summary: string; points: string[]; actionLabel: string; actionHref: string }> = {
+  "Core Architecture": {
+    summary: "Every overdue loan account is deduplicated at intake into one canonical case record shared across Borrower PayLink, Field Agent worklists, Branch Manager reviews, and Executive governance.",
+    points: [
+      "Unique loan account invariant prevents double allocation across field agencies",
+      "SQLSTATE 23514 guard ensures cases mark paid only after gateway confirmation",
+      "Postgres 17 RLS policies isolate borrower PII by operational clearance level",
+    ],
+    actionLabel: "Inspect Core Pillars",
+    actionHref: "#features",
+  },
+  Analytics: {
+    summary: "Multilingual field transcripts and borrower dispute notes are aggregated across city and state corridors so risk teams track repayment sentiment alongside DPD velocity.",
+    points: [
+      "Supports regional voice-to-text transcripts with timestamped Promise-to-Pay dates",
+      "State-level sentiment index surfaces constructive vs stressed MSME clusters early",
+      "Feeds outcomes back into configurable risk scoring thresholds",
+    ],
+    actionLabel: "Try Risk Simulator",
+    actionHref: "#architecture-previews",
+  },
+  "Market Landscape": {
+    summary: "Unifies fragmented spreadsheet trackers, agency field apps, and compliance logs into one auditable shared-record platform for Banks and NBFCs.",
+    points: [
+      "Single unified case thread vs disconnected field & digital point solutions",
+      "Zero commission leakage through gateway-verified settlement hooks",
+      "Rapid branch pilot onboarding with configurable default & escalation policies",
+    ],
+    actionLabel: "View Business Model",
+    actionHref: "#pricing",
+  },
+  "Impact & ESG": {
+    summary: "Fair-practice compliance is enforced at the software layer with mandatory RBI quiet hours, contact frequency caps, and completely paperless settlement receipts.",
+    points: [
+      "Hard 19:00-08:00 IST outbound nudge quiet-hours enforcement",
+      "Immutable SHA-256 hash-chained audit trail across every agent & system action",
+      "Zero paper field slips via offline IndexedDB sync and digital receipts",
+    ],
+    actionLabel: "Review Compliance Scale",
+    actionHref: "#coverage",
+  },
+}
+
+const LEGAL_BRIEFS: Record<"terms" | "privacy" | "disclosures", TtlBriefModal> = {
+  terms: {
+    eyebrow: "RecoverIQ · Terms of Use",
+    title: "Showcase & Pilot Platform Terms",
+    body: "This public experience demonstrates RecoverIQ's architecture using simulated portfolio figures. Live lender deployments are governed by institution-specific MSA, SLA, and RBI digital lending guidelines.",
+    points: [
+      "Public showcase metrics (₹6.25Cr sample exposure) are illustrative datasets",
+      "Production tenant isolation enforced via Supabase PostgreSQL 17 RLS",
+      "Staff workflows require authenticated role credentials in the Staff Portal",
+    ],
+    actionLabel: "Open Staff Portal Info",
+    actionHref: "#faq",
+  },
+  privacy: {
+    eyebrow: "RecoverIQ · Privacy & Data Protection",
+    title: "Role-Based PII Masking & Audit Security",
+    body: "RecoverIQ minimizes borrower exposure through least-privilege role views. Sensitive phone and address attributes are scoped to assigned pin-code agents while L1 and Executive views operate on masked aggregates.",
+    points: [
+      "Zero third-party ad trackers or external analytics scripts on landing",
+      "Borrower payment links operate on scoped session tokens without exposing full ledger history",
+      "Every state mutation appends to a verifiable SHA-256 hash chain",
+    ],
+    actionLabel: "Explore Compliance Controls",
+    actionHref: "#coverage",
+  },
+  disclosures: {
+    eyebrow: "RecoverIQ · Quasar 5.0 Disclosures",
+    title: "PS-001 FinTech Engineering Specification",
+    body: "Designed and engineered by Team Aether (Shubham Honyalkar, Purab Bandathe, Kunal Jadhav, Yash Vadkar) at VPPCOE & VA for Quasar 5.0.",
+    points: [
+      "Dual-app split architecture: isolated Marketing Landing + Operational Staff & Borrower Portal",
+      "Regulatory guardrails: RBI 19:00-08:00 IST quiet hours & capped notification frequency",
+      "Offline-capable IndexedDB field outbox with idempotent server reconciliation",
+    ],
+    actionLabel: "Explore Stack Architecture",
+    actionHref: "#operating",
+  },
+}
 
 export type TtlPaletteName = "teal" | "plum" | "graphite"
 
@@ -520,6 +618,9 @@ function useTween(target: number[], reduced: boolean, ms = 760) {
       setV(target)
       return
     }
+    if (from.every((val, i) => Math.abs(val - target[i]) < 1e-6)) {
+      return
+    }
     let raf = 0
     const t0 = performance.now()
     const tick = (now: number) => {
@@ -621,21 +722,23 @@ function Marked({ text, wordClass }: { text: string; wordClass?: string }) {
 
 /* ------------------------------------------------------------------ nav */
 
-function Nav({ brand, logo, nav, go, scrolled }: { brand: string; logo?: React.ReactNode; nav: TtlNav; go: (href?: string) => (e: React.MouseEvent) => void; scrolled: boolean }) {
-  const [open, setOpen] = React.useState(false)
+const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand: string; logo?: React.ReactNode; nav: TtlNav; go: (href?: string) => (e: React.MouseEvent) => void; scrolled: boolean }) {
+  // Separate hover preview from explicit click pinning so hovering then clicking never double-toggles shut
+  const [menuMode, setMenuMode] = React.useState<"closed" | "hover" | "pinned">("closed")
   const [sheet, setSheet] = React.useState(false)
+  const open = menuMode !== "closed"
   const boxRef = React.useRef(null as HTMLDivElement | null)
   React.useEffect(() => {
     if (!open && !sheet) return
     const away = (e: PointerEvent) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
-        setOpen(false)
+        setMenuMode("closed")
         setSheet(false)
       }
     }
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setOpen(false)
+        setMenuMode("closed")
         setSheet(false)
       }
     }
@@ -647,7 +750,7 @@ function Nav({ brand, logo, nav, go, scrolled }: { brand: string; logo?: React.R
     }
   }, [open, sheet])
   const close = (href?: string) => (e: React.MouseEvent) => {
-    setOpen(false)
+    setMenuMode("closed")
     setSheet(false)
     go(href)(e)
   }
@@ -655,14 +758,23 @@ function Nav({ brand, logo, nav, go, scrolled }: { brand: string; logo?: React.R
   return (
     <header className="ttl-nav" data-scrolled={scrolled || undefined}>
       <div className="ttl-nav-in" ref={boxRef}>
-        <a href="#" className="ttl-brand" onClick={close("#top")}>
+        <a href="#top" className="ttl-brand" onClick={close("#top")}>
           {logo ?? <VaultMark />}
           <span>{brand}</span>
         </a>
         <nav className="ttl-nav-links" aria-label="Primary">
           {products.length ? (
-            <div className="ttl-prod" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-              <button type="button" className="ttl-nav-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <div
+              className="ttl-prod"
+              onMouseEnter={() => setMenuMode((m) => (m === "pinned" ? "pinned" : "hover"))}
+              onMouseLeave={() => setMenuMode((m) => (m === "hover" ? "closed" : m))}
+            >
+              <button
+                type="button"
+                className="ttl-nav-link"
+                aria-expanded={open}
+                onClick={() => setMenuMode((m) => (m === "pinned" ? "closed" : "pinned"))}
+              >
                 Products <Icon d={I.down} size={13} className="ttl-caret" />
               </button>
               <div className="ttl-prod-panel" data-open={open || undefined}>
@@ -713,7 +825,7 @@ function Nav({ brand, logo, nav, go, scrolled }: { brand: string; logo?: React.R
       <span className="ttl-progress" aria-hidden="true" />
     </header>
   )
-}
+})
 
 /* ------------------------------------------------------------------ dashboard */
 
@@ -1108,6 +1220,8 @@ function Dashboard(props: {
   )
 }
 
+const MemoDashboard = React.memo(Dashboard)
+
 function FlowCard({ title, amount, note, from, to, flash }: { title: string; amount: number; note?: string; from: string; to: string; flash?: number }) {
   return (
     <div className="ttl-flow" key={flash}>
@@ -1348,7 +1462,7 @@ function Scene({ i, active, reduced, accounts, colors }: { i: number; active: bo
 
 const DOTS = 500
 
-function Coverage({ title, limit, perBank, items, reduced, stationActive }: { title: string; limit: number; perBank: number; items: TtlCoverageItem[]; reduced: boolean; stationActive?: boolean }) {
+const Coverage = React.memo(function Coverage({ title, limit, perBank, items, reduced, stationActive }: { title: string; limit: number; perBank: number; items: TtlCoverageItem[]; reduced: boolean; stationActive?: boolean }) {
   const min = perBank
   const max = limit * 2
   const [deposit, setDeposit] = React.useState(clamp(40e6, min, max))
@@ -1431,7 +1545,7 @@ function Coverage({ title, limit, perBank, items, reduced, stationActive }: { ti
       </div>
     </section>
   )
-}
+})
 
 /* ------------------------------------------------------------------ pricing */
 
@@ -1832,6 +1946,8 @@ export default function TealTreasuryLanding({
   const [scrolled, setScrolled] = React.useState(false)
   const [feat, setFeat] = React.useState(0)
   const [activeStation, setActiveStation] = React.useState("hero-entry")
+  const [briefModal, setBriefModal] = React.useState<TtlBriefModal | null>(null)
+  const briefDialogRef = React.useRef(null as HTMLDialogElement | null)
   const activeStationRef = React.useRef("hero-entry")
   activeStationRef.current = activeStation
   const [ctaSignal, setCtaSignal] = React.useState(0)
@@ -1845,7 +1961,57 @@ export default function TealTreasuryLanding({
     }
   }, [])
 
-  const colors = [...pal.chart]
+  React.useEffect(() => {
+    const dialog = briefDialogRef.current
+    if (!dialog || !briefModal) return
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      dialog.setAttribute("open", "")
+    }
+  }, [briefModal])
+
+  // Fallback light-dismiss when native closedby attribute is unavailable
+  React.useEffect(() => {
+    const dialog = briefDialogRef.current
+    if (!dialog || typeof HTMLDialogElement === "undefined" || "closedBy" in HTMLDialogElement.prototype) return
+    let pressedOutside = false
+    const outside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect()
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+    }
+    const onDown = (e: PointerEvent) => {
+      if (dialog.open) pressedOutside = outside(e)
+    }
+    const onUp = (e: PointerEvent) => {
+      if (dialog.open && pressedOutside && outside(e)) {
+        pressedOutside = false
+        if (typeof dialog.close === "function") dialog.close()
+        else {
+          dialog.removeAttribute("open")
+          setBriefModal(null)
+        }
+      }
+    }
+    dialog.addEventListener("pointerdown", onDown)
+    dialog.addEventListener("pointerup", onUp)
+    return () => {
+      dialog.removeEventListener("pointerdown", onDown)
+      dialog.removeEventListener("pointerup", onUp)
+    }
+  }, [briefModal])
+
+  const closeBriefModal = React.useCallback(() => {
+    const dialog = briefDialogRef.current
+    if (dialog) {
+      if (typeof dialog.close === "function" && dialog.open) dialog.close()
+      else dialog.removeAttribute("open")
+      dialog.returnValue = ""
+    }
+    setBriefModal(null)
+  }, [])
+
+  const colors = React.useMemo(() => [...pal.chart], [pal.chart[0], pal.chart[1], pal.chart[2]])
   const h = hero ?? null
   const heroTitle = h?.title ?? "*Treasury*—centralized\ncapital management"
   const featItems = (features?.items ?? DEFAULT_FEATURES).slice(0, 3)
@@ -1965,21 +2131,8 @@ export default function TealTreasuryLanding({
     return () => io.disconnect()
   }, [features, corridorActive])
 
-  // trigger station-local sub-animations when active station settles at Z=0
-  React.useEffect(() => {
-    if (!corridorActive || reduced) return
-    const root = rootRef.current
-    if (!root) return
-    const q = gsap.utils.selector(root)
-    if (activeStation === "benefits") {
-      gsap.fromTo(q(".ttl-bword"), { opacity: 0.2 }, { opacity: 1, duration: 0.65, stagger: 0.025, ease: "power2.out", overwrite: "auto" })
-      gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 0.9, stagger: 0.1, ease: "power3.inOut", overwrite: "auto" })
-    } else if (activeStation === "pricing") {
-      gsap.fromTo(q(".ttl-price-check path"), { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: 0.65, stagger: 0.12, ease: "power2.out", overwrite: "auto" })
-    }
-  }, [activeStation, corridorActive, reduced])
-
-  // desktop pinned 3D Z-corridor vs mobile vertical entrance animations
+  // Sub-animations inside Benefits/Pricing run on the compositor via [data-active="true"] CSS transitions.
+  // Avoid triggering GSAP ScrollTrigger.refresh() on transitionend or internal pinned-panel DOM size shifts.
   useIso(() => {
     const root = rootRef.current
     if (!root || reduced) {
@@ -2056,15 +2209,21 @@ export default function TealTreasuryLanding({
     }
 
     let t = 0
+    let lastW = typeof window !== "undefined" ? window.innerWidth : 0
+    let lastH = typeof window !== "undefined" ? window.innerHeight : 0
     const refresh = () => {
+      if (wide && typeof window !== "undefined") {
+        // Desktop corridor uses a fixed 100dvh viewport; skip internal layout noise unless viewport dimensions change.
+        if (window.innerWidth === lastW && window.innerHeight === lastH) return
+        lastW = window.innerWidth
+        lastH = window.innerHeight
+      }
       clearTimeout(t)
       t = window.setTimeout(() => ScrollTrigger.refresh(), 160)
     }
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refresh) : null
     ro?.observe(root)
-    root.addEventListener("transitionend", refresh)
     return () => {
-      root.removeEventListener("transitionend", refresh)
       ro?.disconnect()
       clearTimeout(t)
       intro.kill()
@@ -2098,7 +2257,7 @@ export default function TealTreasuryLanding({
 
   return (
     <div ref={rootRef} className={"ttl-root" + (className ? " " + className : "")} style={style} data-sec="top" data-corridor={corridorActive ? "on" : undefined}>
-      <style>{TTL_CSS}</style>
+      <LandingStyles />
       <a href="#main-content" className="ttl-skip">Skip to main content</a>
       <span ref={sentinelRef} className="ttl-sentinel" aria-hidden="true" />
       {nav ? <Nav brand={brand} logo={logo} nav={nav} go={go} scrolled={scrolled} /> : null}
@@ -2153,7 +2312,7 @@ export default function TealTreasuryLanding({
                     <h2 className="visually-hidden">Interactive Recovery Console</h2>
                     <div className="ttl-device">
                       <div className="ttl-device-bezel">
-                        <Dashboard brand={brand} fund={fund} portalUrl={portalUrl} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
+                        <MemoDashboard brand={brand} fund={fund} portalUrl={portalUrl} accounts={accounts} activity={activity} colors={colors} reduced={reduced} onConfirm={confirmTransfer} />
                       </div>
                     </div>
                     <div className="ttl-floats" aria-live="polite">
@@ -2326,20 +2485,45 @@ export default function TealTreasuryLanding({
                         <Marked text={resources.title ?? "*Helpful resources* to get you up and running\nwith the software built for private markets"} />
                       </h2>
                       <div className="ttl-res-grid">
-                        {resItems.map((r, i) => (
-                          <a key={r.title} className="ttl-res-card" href={r.href ?? "#"} onClick={r.href ? go(r.href) : (e) => e.preventDefault()}>
-                            <div className="ttl-res-thumb">
-                              <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
-                            </div>
-                            <div className="ttl-res-cap">
-                              <b>{r.title}</b>
-                              <span>
-                                {r.tag}
-                                <Icon d={I.arrow} size={14} />
-                              </span>
-                            </div>
-                          </a>
-                        ))}
+                        {resItems.map((r, i) => {
+                          const detail = DEFAULT_RESOURCE_DETAILS[r.tag] ?? DEFAULT_RESOURCE_DETAILS["Core Architecture"]
+                          const openCardBrief = () =>
+                            setBriefModal({
+                              eyebrow: r.tag,
+                              title: r.title,
+                              body: r.summary ?? detail.summary,
+                              points: r.points ?? detail.points,
+                              actionLabel: detail.actionLabel,
+                              actionHref: detail.actionHref,
+                            })
+                          return r.href ? (
+                            <a key={r.title} className="ttl-res-card" href={r.href} onClick={go(r.href)}>
+                              <div className="ttl-res-thumb">
+                                <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
+                              </div>
+                              <div className="ttl-res-cap">
+                                <b>{r.title}</b>
+                                <span>
+                                  {r.tag}
+                                  <Icon d={I.arrow} size={14} />
+                                </span>
+                              </div>
+                            </a>
+                          ) : (
+                            <button key={r.title} type="button" className="ttl-res-card" onClick={openCardBrief}>
+                              <div className="ttl-res-thumb">
+                                <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
+                              </div>
+                              <div className="ttl-res-cap">
+                                <b>{r.title}</b>
+                                <span>
+                                  {r.tag}
+                                  <Icon d={I.arrow} size={14} />
+                                </span>
+                              </div>
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                   </div>
@@ -2352,7 +2536,7 @@ export default function TealTreasuryLanding({
                   <div className="ttl-station-inner">
                     <div className="ttl-wrap">
                       <div className="ttl-foot-grid">
-                        <a href="#" className="ttl-brand" onClick={go("#top")}>
+                        <a href="#top" className="ttl-brand" onClick={go("#top")}>
                           {logo ?? <VaultMark />}
                           <span>{brand}</span>
                         </a>
@@ -2360,7 +2544,7 @@ export default function TealTreasuryLanding({
                           <div key={c.title} className="ttl-foot-col">
                             <b>{c.title}</b>
                             {c.links.map((l) => (
-                              <a key={l.label} href={l.href ?? "#"} onClick={go(l.href)}>
+                              <a key={l.label} href={l.href ?? "#top"} onClick={go(l.href ?? "#top")}>
                                 {l.label}
                               </a>
                             ))}
@@ -2369,20 +2553,62 @@ export default function TealTreasuryLanding({
                       </div>
                       <div className="ttl-foot-bar">
                         <div className="ttl-foot-legal-links">
-                          <a href="#">Terms</a>
-                          <a href="#">Privacy</a>
-                          <a href="#">Disclosures</a>
+                          <button type="button" onClick={() => setBriefModal(LEGAL_BRIEFS.terms)}>Terms</button>
+                          <button type="button" onClick={() => setBriefModal(LEGAL_BRIEFS.privacy)}>Privacy</button>
+                          <button type="button" onClick={() => setBriefModal(LEGAL_BRIEFS.disclosures)}>Disclosures</button>
                           <span>© {brand}</span>
                         </div>
                         <div className="ttl-social">
                           {[
-                            { label: "X", d: "M4 4l16 16M20 4L4 20" },
-                            { label: "LinkedIn", d: "M7 10v7M7 7v.01M11 17v-7M11 13a3 3 0 016 0v4" },
-                            { label: "YouTube", d: "M10 9l5 3-5 3zM3 12c0-3 .5-5 3-5.5C8 6 16 6 18 6.5c2.5.5 3 2.5 3 5.5s-.5 5-3 5.5c-2 .5-10 .5-12 0C3.5 17 3 15 3 12z" },
+                            {
+                              label: "X",
+                              d: "M4 4l16 16M20 4L4 20",
+                              modal: {
+                                eyebrow: "Team Aether · Quasar 5.0",
+                                title: "Live Showcase & Engineering Brief",
+                                body: "Follow PS-001 FinTech architecture updates or inspect interactive risk scoring and live portal workflows directly.",
+                                points: [
+                                  "Landing showcases the 3D Z-corridor and interactive simulator",
+                                  "Portal houses Role-Based Worklists, GPS Check-In & SHA-256 Governance",
+                                ],
+                                actionLabel: "Inspect Simulator",
+                                actionHref: "#architecture-previews",
+                              },
+                            },
+                            {
+                              label: "LinkedIn",
+                              d: "M7 10v7M7 7v.01M11 17v-7M11 13a3 3 0 016 0v4",
+                              modal: {
+                                eyebrow: "Team Aether · VPPCOE & VA",
+                                title: "Contributors & Architecture Credits",
+                                body: "Built by Shubham Honyalkar, Purab Bandathe, Kunal Jadhav, and Yash Vadkar for Quasar 5.0.",
+                                points: [
+                                  "End-to-end deduplicated overdue recovery workflow",
+                                  "Full RLS isolation & RBI fair-practice compliance rules",
+                                ],
+                                actionLabel: "Explore Architecture Briefs",
+                                actionHref: "#resources",
+                              },
+                            },
+                            {
+                              label: "YouTube",
+                              d: "M10 9l5 3-5 3zM3 12c0-3 .5-5 3-5.5C8 6 16 6 18 6.5c2.5.5 3 2.5 3 5.5s-.5 5-3 5.5c-2 .5-10 .5-12 0C3.5 17 3 15 3 12z",
+                              modal: {
+                                eyebrow: "Interactive Walkthrough",
+                                title: "Jump Into RecoverIQ Live Modules",
+                                body: "Step through the Recovery Console, Core Pillars, Threshold Simulator, or open the authenticated Staff Portal.",
+                                points: [
+                                  "Scroll or use the Waypoint Rail on the right to jump between any module",
+                                  "Open Staff Login or Borrower Pay Demo from the header or Hero actions",
+                                ],
+                                actionLabel: "Jump to Console",
+                                actionHref: "#console-stage",
+                              },
+                            },
                           ].map((s) => (
-                            <a key={s.label} href="#" aria-label={s.label} onClick={(e) => e.preventDefault()}>
+                            <button key={s.label} type="button" aria-label={s.label} onClick={() => setBriefModal(s.modal)}>
                               <Icon d={s.d} size={15} />
-                            </a>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -2401,9 +2627,66 @@ export default function TealTreasuryLanding({
           </div>
         </div>
       </main>
+      <dialog
+        ref={briefDialogRef}
+        className="ttl-brief-dialog"
+        aria-labelledby={uid + "-brief-title"}
+        onClose={() => setBriefModal(null)}
+        {...({ closedby: "any" } as Record<string, string>)}
+      >
+        {briefModal ? (
+          <div className="ttl-brief-box">
+            <div className="ttl-brief-head">
+              <span className="ttl-brief-tag">{briefModal.eyebrow}</span>
+              <form method="dialog">
+                <button type="submit" className="ttl-brief-close" aria-label="Dismiss" onClick={closeBriefModal}>
+                  <Icon d={I.close} size={16} />
+                </button>
+              </form>
+            </div>
+            <h2 id={uid + "-brief-title"} className="ttl-brief-title">
+              {briefModal.title}
+            </h2>
+            <p className="ttl-brief-body">{briefModal.body}</p>
+            {briefModal.points?.length ? (
+              <ul className="ttl-brief-list">
+                {briefModal.points.map((pt) => (
+                  <li key={pt}>
+                    <Icon d={I.check} size={14} stroke={2.2} />
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="ttl-brief-actions">
+              {briefModal.actionHref && briefModal.actionLabel ? (
+                <a
+                  href={briefModal.actionHref}
+                  className="ttl-btn ttl-btn-dark ttl-btn-sm"
+                  onClick={(e) => {
+                    closeBriefModal()
+                    go(briefModal.actionHref)(e)
+                  }}
+                >
+                  {briefModal.actionLabel}
+                </a>
+              ) : null}
+              <form method="dialog">
+                <button type="submit" className="ttl-btn ttl-btn-ghost ttl-btn-sm" onClick={closeBriefModal}>
+                  Close
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
     </div>
   )
 }
+
+const LandingStyles = React.memo(function LandingStyles() {
+  return <style>{TTL_CSS}</style>
+})
 
 function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active?: boolean }) {
   const ref = React.useRef(null as HTMLDivElement | null)
@@ -2462,8 +2745,8 @@ const TTL_CSS = `
 .ttl-link:hover{color:var(--ttl-ink)}
 
 /* nav */
-.ttl-nav{position:sticky;top:0;z-index:40;transition:background-color .35s,box-shadow .35s,backdrop-filter .35s}
-.ttl-nav[data-scrolled]{background:color-mix(in srgb,var(--ttl-page) 82%,transparent);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);box-shadow:0 1px 0 var(--ttl-rule)}
+.ttl-nav{position:sticky;top:0;z-index:40;transition:background-color .25s,box-shadow .25s}
+.ttl-nav[data-scrolled]{background:color-mix(in srgb,var(--ttl-page) 94%,var(--ttl-paper));box-shadow:0 1px 0 var(--ttl-rule)}
 .ttl-nav-in{max-width:1200px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;gap:28px;position:relative}
 .ttl-brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
 .ttl-nav-links{display:flex;align-items:center;gap:6px;flex:1}
@@ -2633,13 +2916,14 @@ const TTL_CSS = `
 .ttl-sec{position:relative;padding:120px 0}
 .ttl-split{display:grid;grid-template-columns:200px 1fr;gap:40px}
 .ttl-label{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ttl-gold);height:max-content;padding-top:8px}
-.ttl-label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 0 currentColor;animation:ttl-ping 2.4s ease-out infinite}
-@keyframes ttl-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ttl-gold) 50%,transparent)}80%,100%{box-shadow:0 0 0 8px transparent}}
+.ttl-label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;will-change:transform,opacity;animation:ttl-ping 2.4s ease-out infinite}
+@keyframes ttl-ping{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.45);opacity:.45}}
 .ttl-benefits{border-bottom:1px solid var(--ttl-rule)}
 .ttl-benefits-text{font-size:clamp(22px,2.7vw,32px);line-height:1.3;letter-spacing:-.02em;max-width:820px}
 .ttl-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:80px;max-width:820px}
 .ttl-stat{position:relative;display:flex;flex-direction:column;gap:6px;padding-top:18px}
-.ttl-stat-rule{position:absolute;top:0;left:0;right:0;height:1px;background:var(--ttl-ink);opacity:.25;transform-origin:0 50%}
+.ttl-stat-rule{position:absolute;top:0;left:0;right:0;height:1px;background:var(--ttl-ink);opacity:.25;transform-origin:0 50%;transform:scaleX(0);transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+[data-station="benefits"][data-active="true"] .ttl-stat-rule{transform:scaleX(1)}
 .ttl-stat b{font-size:clamp(40px,5vw,60px);font-weight:400;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
 .ttl-stat span:last-child{font-size:12.5px;color:var(--ttl-muted)}
 
@@ -2648,10 +2932,10 @@ const TTL_CSS = `
 .ttl-feat-label{margin-bottom:24px}
 .ttl-feat-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:80px}
 .ttl-stage-col{position:relative}
-.ttl-stage{position:sticky;top:calc(50vh - 260px);height:520px;border-radius:14px;overflow:hidden;background:var(--ttl-paper);box-shadow:0 1px 0 var(--ttl-rule),0 40px 80px -50px rgba(16,41,45,.35);transition:background-color .7s}
+.ttl-stage{position:sticky;top:calc(50vh - 260px);height:520px;border-radius:14px;overflow:hidden;background:var(--ttl-paper);box-shadow:0 1px 0 var(--ttl-rule),0 40px 80px -50px rgba(16,41,45,.35);transition:background-color .45s}
 .ttl-stage[data-scene="1"]{background:var(--ttl-deep)}
-.ttl-stage-layer{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(24px) scale(.97);filter:blur(6px);transition:opacity .6s,transform .8s cubic-bezier(.2,.8,.2,1),filter .6s,visibility .6s}
-.ttl-stage-layer[data-on]{opacity:1;visibility:visible;transform:none;filter:none}
+.ttl-stage-layer{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(16px) scale(.985);transition:none}
+.ttl-stage-layer[data-on]{opacity:1;visibility:visible;transform:none;transition:opacity .42s cubic-bezier(.2,.8,.2,1),transform .48s cubic-bezier(.2,.8,.2,1)}
 .ttl-stage-count{position:absolute;left:18px;bottom:14px;font-size:11.5px;letter-spacing:.06em;color:var(--ttl-muted);font-variant-numeric:tabular-nums;transition:color .6s}
 .ttl-stage[data-scene="1"] .ttl-stage-count{color:var(--ttl-deep-muted)}
 .ttl-stage-count b{color:var(--ttl-gold);font-weight:500}
@@ -2685,7 +2969,7 @@ const TTL_CSS = `
 @keyframes ttl-click{50%{scale:.8}}
 
 .ttl-scene-phone{overflow:hidden;color:var(--ttl-deep-ink)}
-.ttl-bokeh{position:absolute;inset:-20%;background:radial-gradient(circle at 18% 30%,color-mix(in srgb,var(--ttl-gold) 55%,transparent) 0,transparent 18%),radial-gradient(circle at 82% 22%,color-mix(in srgb,var(--ttl-lilac) 40%,transparent) 0,transparent 14%),radial-gradient(circle at 70% 80%,color-mix(in srgb,var(--ttl-gold) 30%,transparent) 0,transparent 20%),radial-gradient(circle at 30% 85%,rgba(255,255,255,.12) 0,transparent 10%);filter:blur(18px);animation:ttl-drift 14s ease-in-out infinite alternate}
+.ttl-bokeh{position:absolute;inset:-20%;background:radial-gradient(closest-side at 18% 30%,color-mix(in srgb,var(--ttl-gold) 45%,transparent) 0,transparent 42%),radial-gradient(closest-side at 82% 22%,color-mix(in srgb,var(--ttl-lilac) 35%,transparent) 0,transparent 38%),radial-gradient(closest-side at 70% 80%,color-mix(in srgb,var(--ttl-gold) 26%,transparent) 0,transparent 44%),radial-gradient(closest-side at 30% 85%,rgba(255,255,255,.1) 0,transparent 30%);animation:ttl-drift 14s ease-in-out infinite alternate}
 @keyframes ttl-drift{to{transform:translate(4%,-3%) scale(1.06)}}
 .ttl-phone{position:relative;width:212px;height:420px;padding:9px;border-radius:38px;background:linear-gradient(150deg,#2b3134,#0c0e0f 60%);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 40px 70px -20px rgba(0,0,0,.65);transform:perspective(1100px) rotateY(-14deg) rotateX(6deg) rotateZ(4deg);transition:transform 1s cubic-bezier(.2,.8,.2,1)}
 .ttl-stage-layer[data-on] .ttl-phone,.ttl-feat[data-on] .ttl-phone{transform:perspective(1100px) rotateY(-8deg) rotateX(4deg) rotateZ(2deg)}
@@ -2807,10 +3091,10 @@ const TTL_CSS = `
 /* cta */
 .ttl-cta-sec{padding-top:40px;padding-bottom:40px}
 .ttl-cta{position:relative;overflow:hidden;border-radius:10px;min-height:360px;display:flex;align-items:center;background:linear-gradient(120deg,var(--ttl-glow-a),var(--ttl-glow-b) 55%,var(--ttl-glow-c));transform-origin:50% 100%}
-.ttl-blob{position:absolute;border-radius:50%;filter:blur(50px);pointer-events:none;will-change:transform}
-.ttl-blob-a{width:520px;height:520px;left:-120px;top:-180px;background:var(--ttl-glow-a)}
-.ttl-blob-b{width:460px;height:460px;right:-80px;bottom:-200px;background:var(--ttl-glow-b)}
-.ttl-blob-c{width:300px;height:300px;right:28%;top:-90px;background:rgba(255,255,255,.55)}
+.ttl-blob{position:absolute;border-radius:50%;pointer-events:none;will-change:transform}
+.ttl-blob-a{width:560px;height:560px;left:-140px;top:-190px;background:radial-gradient(closest-side,var(--ttl-glow-a),transparent 72%)}
+.ttl-blob-b{width:500px;height:500px;right:-100px;bottom:-210px;background:radial-gradient(closest-side,var(--ttl-glow-b),transparent 72%)}
+.ttl-blob-c{width:340px;height:340px;right:26%;top:-100px;background:radial-gradient(closest-side,rgba(255,255,255,.5),transparent 72%)}
 .ttl-grain{position:absolute;inset:0;opacity:.35;mix-blend-mode:soft-light;background-image:repeating-radial-gradient(circle at 17% 32%,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),repeating-radial-gradient(circle at 73% 61%,rgba(255,255,255,.3) 0 1px,transparent 1px 4px);pointer-events:none}
 .ttl-cta-in{position:relative;padding:48px;max-width:640px;display:flex;flex-direction:column;gap:16px}
 .ttl-cta-in > p{color:color-mix(in srgb,var(--ttl-ink) 75%,transparent);max-width:420px}
@@ -3045,7 +3329,7 @@ const TTL_CSS = `
 .ttl-walk-cue:hover{border-color:var(--ttl-ink);color:var(--ttl-ink);transform:translateY(2px)}
 .ttl-feat-btn{display:flex;align-items:baseline;gap:10px;text-align:left;width:100%}
 .ttl-corridor-grid{display:none}
-.ttl-rail{position:fixed;right:18px;top:calc(50% + 24px);transform:translateY(-50%);z-index:45;display:flex;flex-direction:column;gap:7px;padding:10px 6px;border-radius:999px;background:color-mix(in srgb,var(--ttl-paper) 84%,transparent);border:1px solid var(--ttl-rule);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 12px 28px -18px rgba(16,41,45,.35)}
+.ttl-rail{position:fixed;right:18px;top:calc(50% + 24px);transform:translateY(-50%);z-index:45;display:flex;flex-direction:column;gap:7px;padding:10px 6px;border-radius:999px;background:color-mix(in srgb,var(--ttl-paper) 94%,var(--ttl-page));border:1px solid var(--ttl-rule);box-shadow:0 12px 28px -18px rgba(16,41,45,.35)}
 .ttl-rail-btn{position:relative;width:20px;height:18px;display:grid;place-items:center}
 .ttl-rail-btn i{display:block;width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--ttl-muted) 45%,transparent);transition:transform .25s,background-color .25s,box-shadow .25s}
 .ttl-rail-btn:hover i,.ttl-rail-btn:focus-visible i{background:var(--ttl-ink);transform:scale(1.3)}
@@ -3053,11 +3337,35 @@ const TTL_CSS = `
 .ttl-rail-tip{position:absolute;right:calc(100% + 10px);white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--ttl-ink);color:var(--ttl-paper);font-size:11px;font-weight:500;opacity:0;pointer-events:none;transform:translateX(6px);transition:opacity .2s,transform .2s}
 .ttl-rail-btn:hover .ttl-rail-tip,.ttl-rail-btn:focus-visible .ttl-rail-tip,.ttl-rail-btn[data-on]:focus-visible .ttl-rail-tip{opacity:1;transform:none}
 
+.ttl-foot-legal-links button,.ttl-foot-legal-links a{color:var(--ttl-muted);transition:color .2s}
+.ttl-foot-legal-links button:hover,.ttl-foot-legal-links a:hover{color:var(--ttl-ink)}
+.ttl-social button,.ttl-social a{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink);transition:background-color .2s,color .2s}
+.ttl-social button:hover,.ttl-social a:hover{background:var(--ttl-ink);color:var(--ttl-page)}
+.ttl-res-card{text-align:left;width:100%}
+dialog.ttl-brief-dialog{margin:auto;padding:0;border:1px solid var(--ttl-rule);border-radius:18px;background:var(--ttl-paper);color:var(--ttl-ink);width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 48px);box-shadow:0 36px 80px -24px rgba(12,47,53,.42)}
+dialog.ttl-brief-dialog:modal{overscroll-behavior:contain}
+dialog.ttl-brief-dialog::backdrop{background:rgba(12,47,53,.48);backdrop-filter:blur(4px);overflow:hidden;overscroll-behavior:contain}
+.ttl-brief-box{padding:26px;display:grid;gap:14px}
+.ttl-brief-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ttl-brief-tag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ttl-gold)}
+.ttl-brief-close{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink)}
+.ttl-brief-close:hover{background:var(--ttl-page)}
+.ttl-brief-title{font-size:22px;line-height:1.2;letter-spacing:-.02em;font-weight:500}
+.ttl-brief-body{font-size:14px;line-height:1.6;color:var(--ttl-muted)}
+.ttl-brief-list{display:grid;gap:8px;padding:12px 14px;border-radius:12px;background:var(--ttl-page);border:1px solid var(--ttl-rule)}
+.ttl-brief-list li{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ttl-ink)}
+.ttl-brief-list svg{flex:none;margin-top:3px;color:var(--ttl-good)}
+.ttl-brief-actions{display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
+
 @media (min-width:900px){
 .ttl-root[data-corridor="on"] .ttl-corridor-viewport{position:relative;width:100%;height:calc(100dvh - 64px);overflow:hidden;perspective:1200px}
-.ttl-root[data-corridor="on"] .ttl-corridor-grid{display:block;position:absolute;left:-14%;right:-14%;bottom:-6%;height:48%;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;transform:perspective(620px) rotateX(68deg);transform-origin:50% 100%;opacity:.42;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 55%);mask-image:linear-gradient(180deg,transparent 0%,#000 55%)}
+.ttl-root[data-corridor="on"] .ttl-corridor-grid{display:block;position:absolute;left:-14%;right:-14%;bottom:-14%;height:64%;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;transform:perspective(620px) rotateX(68deg);transform-origin:50% 100%;opacity:.42;will-change:transform;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 55%);mask-image:linear-gradient(180deg,transparent 0%,#000 55%)}
 .ttl-root[data-corridor="on"] .ttl-corridor-stage{position:relative;width:100%;height:100%;transform-style:preserve-3d}
-.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;will-change:transform,opacity;backface-visibility:hidden}
+.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;backface-visibility:hidden;contain:layout style}
+.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]),.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) *{pointer-events:none!important}
+.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-bokeh,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-chipfloat,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-label::before,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-price-glow{animation-play-state:paused!important}
+.ttl-root[data-corridor="on"] .ttl-price-check path{transition:stroke-dashoffset .55s ease-out}
+.ttl-root[data-corridor="on"] .ttl-corridor-station[data-station="pricing"][data-active="true"] .ttl-price-check path{stroke-dashoffset:0}
 .ttl-root[data-corridor="on"] .ttl-hero,.ttl-hero{isolation:isolate}
 .ttl-hero-glow{z-index:0!important;top:90px!important;opacity:.42!important}
 .ttl-hero-grid{z-index:0!important}
@@ -3083,7 +3391,13 @@ const TTL_CSS = `
 .ttl-root[data-corridor="on"] .ttl-feat-step{padding:5px 12px;border-radius:999px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);font-size:12px;font-variant-numeric:tabular-nums;color:var(--ttl-muted);transition:border-color .2s,color .2s,background-color .2s}
 .ttl-root[data-corridor="on"] .ttl-feat-step:hover{color:var(--ttl-ink);border-color:var(--ttl-ink)}
 .ttl-root[data-corridor="on"] .ttl-feat-step[data-on]{background:var(--ttl-accent);border-color:var(--ttl-accent);color:var(--ttl-accent-ink)}
+.ttl-root[data-corridor="on"] .ttl-sec{padding-top:16px;padding-bottom:16px}
 .ttl-root[data-corridor="on"] .ttl-cov{border-top:0}
+.ttl-root[data-corridor="on"] .ttl-previews-sec .ttl-wrap{gap:.65rem!important}
+.ttl-root[data-corridor="on"] .ttl-previews-sec section,.ttl-root[data-corridor="on"] .ttl-previews-sec article{padding:.9rem 1.15rem!important;gap:.65rem!important}
+.ttl-root[data-corridor="on"] .ttl-previews-sec h3{font-size:1.05rem!important}
+.ttl-root[data-corridor="on"] .ttl-previews-sec p{font-size:.8rem!important;line-height:1.4!important}
+.ttl-root[data-corridor="on"] .ttl-dots i{transition:none!important}
 .ttl-root[data-corridor="on"] .ttl-cov-items{margin-top:24px}
 .ttl-root[data-corridor="on"] .ttl-cov-calc{margin-top:22px;padding:24px;gap:32px}
 .ttl-root[data-corridor="on"] .ttl-price-intro{margin-top:20px}

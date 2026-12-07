@@ -160,7 +160,7 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     }
   })
 
-  it("preserves footer right clearance CSS and avoids ScrollTrigger rebuild on internal state updates", () => {
+  it("preserves footer right clearance CSS and avoids ScrollTrigger rebuild on internal state updates", async () => {
     const origMatch = window.matchMedia
     const origScrollTo = window.scrollTo
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
@@ -176,12 +176,15 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     })) as typeof window.matchMedia
 
     const createSpy = vi.spyOn(ScrollTrigger, "create")
+    const refreshSpy = vi.spyOn(ScrollTrigger, "refresh")
     try {
       const { container, unmount } = render(<RecoverIQLanding pricing={null} />)
       const styleText = container.querySelector("style")?.textContent ?? ""
       expect(styleText).not.toContain(".ttl-foot{border-top:0;padding:20px 0 0}")
       expect(styleText).toContain(".ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}")
-      expect(styleText).not.toContain("overscroll-behavior:contain")
+      expect(styleText).not.toMatch(/\.ttl-station-inner[^}]*overscroll-behavior/)
+      expect(styleText).not.toContain("filter:blur(6px)")
+      expect(styleText).toContain(".ttl-root[data-corridor=\"on\"] .ttl-corridor-station:not([data-active=\"true\"]) *")
       expect(styleText).toContain(".ttl-root[data-corridor=\"on\"] .ttl-feat:not([data-on])")
       expect(styleText).toContain("visibility:hidden")
 
@@ -193,11 +196,37 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
       const callsAfterMount = createSpy.mock.calls.length
       expect(callsAfterMount).toBe(1)
 
+      // CSS transitionend bubbling inside root must NEVER trigger ScrollTrigger.refresh() mid-scroll
+      refreshSpy.mockClear()
+      fireEvent(container.querySelector(".ttl-nav")!, new Event("transitionend", { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 200))
+      expect(refreshSpy).not.toHaveBeenCalled()
+
+      // Hovering then clicking Nav Products button must keep it open (no hover+click double-toggle bug)
+      const productsBtn = screen.getByRole("button", { name: /products/i })
+      fireEvent.mouseEnter(productsBtn.parentElement!)
+      fireEvent.click(productsBtn)
+      expect(productsBtn.getAttribute("aria-expanded")).toBe("true")
+
+      // Resource brief cards open a native <dialog> reader instead of no-op href="#"
+      const briefCard = container.querySelector(".ttl-res-card") as HTMLElement
+      expect(briefCard).toBeTruthy()
+      fireEvent.click(briefCard)
+      const dialogEl = container.querySelector("dialog.ttl-brief-dialog")
+      expect(dialogEl).toBeTruthy()
+      expect(dialogEl?.hasAttribute("open")).toBe(true)
+      fireEvent.click(within(dialogEl as HTMLElement).getByRole("button", { name: /close/i }))
+
+      // Footer legal Terms button/link opens disclosure dialog cleanly
+      fireEvent.click(screen.getByRole("button", { name: /^terms$/i }))
+      expect(dialogEl?.hasAttribute("open")).toBe(true)
+
       // Trigger internal state change via Dashboard tab switch (leaves optional props defaulted as `= {}`)
       fireEvent.click(screen.getByRole("button", { name: /^cases$/i }))
       expect(createSpy).toHaveBeenCalledTimes(callsAfterMount)
       unmount()
     } finally {
+      refreshSpy.mockRestore()
       createSpy.mockRestore()
       window.matchMedia = origMatch
       window.scrollTo = origScrollTo

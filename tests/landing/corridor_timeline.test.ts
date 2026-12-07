@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import {
@@ -12,6 +12,9 @@ import {
 } from "../../apps/landing/src/components/corridorTimeline"
 
 describe("corridorTimeline math & station registry", () => {
+  afterAll(async () => {
+    await new Promise((r) => setTimeout(r, 80))
+  })
   it("normalizes legacy anchor hashes and unknown IDs deterministically", () => {
     expect(resolveStationKey("")).toBe("hero-entry")
     expect(resolveStationKey("#top")).toBe("hero-entry")
@@ -120,10 +123,75 @@ describe("corridorTimeline math & station registry", () => {
         onFeatureBeatChange: () => {},
         onDialProgress: () => {},
       })
-      const vars = createSpy.mock.calls[createSpy.mock.calls.length - 1]?.[0] as { scrub?: number; snap?: unknown }
+      const vars = createSpy.mock.calls[createSpy.mock.calls.length - 1]?.[0] as {
+        scrub?: number
+        snap?: unknown
+        onUpdate?: (self: { progress: number }) => void
+      }
       expect(typeof vars.scrub).toBe("number")
       expect(vars.scrub!).toBeGreaterThanOrEqual(0.7)
       expect(vars.snap).toBeUndefined()
+      ctrl.destroy()
+    } finally {
+      createSpy.mockRestore()
+      window.scrollTo = origScrollTo
+      runway.remove()
+    }
+  })
+
+  it("uses GPU y-transform on gridEl, culls off-window stations, and avoids redundant onStationChange calls", () => {
+    gsap.registerPlugin(ScrollTrigger)
+    const createSpy = vi.spyOn(ScrollTrigger, "create")
+    const origScrollTo = window.scrollTo
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+
+    const runway = document.createElement("div")
+    const viewport = document.createElement("div")
+    const gridEl = document.createElement("div")
+    const stations = CORRIDOR_STATION_CATALOG.map((meta) => {
+      const el = document.createElement("section")
+      el.dataset.station = meta.id
+      viewport.appendChild(el)
+      return el
+    })
+    runway.appendChild(gridEl)
+    runway.appendChild(viewport)
+    document.body.appendChild(runway)
+
+    const onStationChange = vi.fn()
+    try {
+      const ctrl = buildCorridorMasterTimeline({
+        gsap,
+        ScrollTrigger,
+        runway,
+        viewport,
+        stations,
+        gridEl,
+        progressEl: null,
+        onStationChange,
+        onFeatureBeatChange: () => {},
+        onDialProgress: () => {},
+      })
+
+      // At progress=0, distant off-window station (`footer`) should drop GPU promotion (willChange=auto) & keep opacity=0
+      expect(stations[0].style.willChange).toBe("transform, opacity")
+      expect(stations[stations.length - 1].style.willChange).toBe("auto")
+      expect(stations[stations.length - 1].style.opacity).toBe("0")
+
+      // Drive timeline to end: gridEl must use transform (y), never main-thread backgroundPositionY
+      const vars = createSpy.mock.calls[createSpy.mock.calls.length - 1]?.[0] as {
+        animation?: gsap.core.Timeline
+        onUpdate?: (self: { progress: number }) => void
+      }
+      vars.animation?.progress(1)
+      expect(gridEl.style.backgroundPositionY).toBe("")
+
+      // Calling onUpdate repeatedly within hero dwell must not re-fire onStationChange unnecessarily
+      const initialCalls = onStationChange.mock.calls.length
+      vars.onUpdate?.({ progress: 0.01 })
+      vars.onUpdate?.({ progress: 0.02 })
+      expect(onStationChange).toHaveBeenCalledTimes(initialCalls)
+
       ctrl.destroy()
     } finally {
       createSpy.mockRestore()
