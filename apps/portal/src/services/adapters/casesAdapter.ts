@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@shared/database.types"
 import { callEdgeFunction } from "../../lib/supabase"
+import { isMissingRpcError } from "./rpcCompat"
 import type {
   AppRole,
   BorrowerPiiRow,
@@ -36,6 +37,9 @@ function mapOverviewRow(row: Database["public"]["Views"]["case_overview"]["Row"]
     city: row.city ?? "",
     state: row.state ?? "",
     pincode: row.pincode ?? "",
+    amountRecovered: row.amount_recovered !== undefined ? Number(row.amount_recovered ?? 0) : undefined,
+    amountRemaining: row.amount_remaining !== undefined ? Number(row.amount_remaining ?? 0) : undefined,
+    preferredLanguage: row.preferred_language ?? undefined,
   }
 }
 
@@ -147,6 +151,15 @@ export function createCasesAdapter(client: SupabaseClient<Database>): CasesAdapt
     },
 
     async assignCase(caseId: string, agentId: string | null, channel?: CaseChannel) {
+      if (agentId && typeof (client as unknown as { rpc?: unknown }).rpc === "function") {
+        const { error } = await client.rpc("reassign_case", {
+          p_case_id: caseId,
+          p_agent_id: agentId,
+          p_reason: channel ? `Assigned (${channel})` : "Branch allocation",
+        })
+        if (!error) return
+        if (!isMissingRpcError(error)) throw new Error(error.message)
+      }
       await callEdgeFunction(client, "branch-cases", {
         body: { action: "assign_case", caseId, agentId, channel },
       })
@@ -159,6 +172,15 @@ export function createCasesAdapter(client: SupabaseClient<Database>): CasesAdapt
     },
 
     async resolveDispute(caseId: string, disputeId: string, status: "under_review" | "resolved" | "rejected") {
+      if ((status === "resolved" || status === "rejected") && typeof (client as unknown as { rpc?: unknown }).rpc === "function") {
+        const { error } = await client.rpc("resolve_dispute", {
+          p_dispute_id: disputeId,
+          p_outcome: status,
+          p_note: `Marked ${status} in portal`,
+        })
+        if (!error) return
+        if (!isMissingRpcError(error)) throw new Error(error.message)
+      }
       await callEdgeFunction(client, "branch-cases", {
         body: { action: "resolve_dispute", caseId, disputeId, status },
       })

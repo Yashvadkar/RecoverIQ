@@ -1,4 +1,5 @@
 import * as React from "react"
+import { PORTAL_TARGETS } from "../config/portalTarget"
 
 export function computeSimulatedRisk(dpd: number, missedEmis: number) {
   const clampedDpd = Math.min(180, Math.max(1, dpd))
@@ -10,7 +11,7 @@ export function computeSimulatedRisk(dpd: number, missedEmis: number) {
   return { risk, isDefault, channel, band, dpd: clampedDpd, missedEmis: clampedEmis }
 }
 
-export function EscalationMeterSection({ portalUrl = "http://localhost:5174" }: { portalUrl?: string }) {
+export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: { portalUrl?: string }) {
   const [dpd, setDpd] = React.useState(24)
   const [missedEmis, setMissedEmis] = React.useState(1)
   const metrics = React.useMemo(() => computeSimulatedRisk(dpd, missedEmis), [dpd, missedEmis])
@@ -113,7 +114,7 @@ export function EscalationMeterSection({ portalUrl = "http://localhost:5174" }: 
               color: metrics.channel === "field" ? "var(--rq-warn, #a8642e)" : "var(--rq-good, #236645)",
             }}
           >
-            {metrics.channel === "field" ? "Field Agent Worklist (Pin-Code)" : "Digital Self-Cure (19:00-08:00 Safe)"}
+            {metrics.channel === "field" ? "Field Agent Worklist (Pin-Code)" : "Digital Self-Cure (08:00-19:00 IST Safe)"}
           </div>
         </div>
 

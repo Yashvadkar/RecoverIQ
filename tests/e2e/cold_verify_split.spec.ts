@@ -22,7 +22,7 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     await page.goto("http://localhost:5173", { waitUntil: "networkidle" })
 
     const staffLink = page.getByRole("link", { name: /staff (login|portal)/i }).first()
-    await expect(staffLink).toHaveAttribute("href", /http:\/\/localhost:5174\/login/)
+    await expect(staffLink).toHaveAttribute("href", /http:\/\/localhost:3000\/login/)
 
     if (!isMobile) {
       await expect(page.locator('[data-station="hero-entry"][data-active="true"]')).toBeVisible()

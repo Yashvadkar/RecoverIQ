@@ -1,0 +1,23 @@
+{
+  "upstreamRepo": "https://github.com/honyalkarshubham07-byte/RecoverIQ",
+  "branch": "main",
+  "headSha": "b6e8b44c556afbd08a536ef8706d0be8ce0918a3",
+  "syncedAt": "2026-12-13T17:23:29.179Z",
+  "migrationCount": 14,
+  "migrations": [
+    "20261205030830_schema.sql",
+    "20261205031010_rls.sql",
+    "20261205034251_grants_service_role.sql",
+    "20261205044902_intake.sql",
+    "20261205140020_engine.sql",
+    "20261205142435_field.sql",
+    "20261206041809_payments.sql",
+    "20261206124047_agent_app.sql",
+    "20261206133213_nudges.sql",
+    "20261207122728_insights.sql",
+    "20261207125914_hardening.sql",
+    "20261207134655_fix_retention_zero_days.sql",
+    "20261208141950_fix_config_trigger.sql",
+    "20261209114928_qa_fixes.sql"
+  ]
+}

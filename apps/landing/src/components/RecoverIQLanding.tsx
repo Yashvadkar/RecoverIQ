@@ -25,6 +25,8 @@ import { EscalationMeterSection } from "./EscalationMeterSection"
 import { HalftoneSentimentCard } from "./HalftoneSentimentCard"
 import { AuditLatticePreview } from "./AuditLatticePreview"
 import { WaypointRail } from "./WaypointRail"
+import { BACKEND_CONTRACT_SPEC } from "../config/contractSpec"
+import { resolvePortalTargets } from "../config/portalTarget"
 import {
   CORRIDOR_STATION_CATALOG,
   buildCorridorMasterTimeline,
@@ -79,21 +81,21 @@ export type TtlBriefModal = {
 
 const DEFAULT_RESOURCE_DETAILS: Record<string, { summary: string; points: string[]; actionLabel: string; actionHref: string }> = {
   "Core Architecture": {
-    summary: "Every overdue loan account is deduplicated at intake into one canonical case record shared across Borrower PayLink, Field Agent worklists, Branch Manager reviews, and Executive governance.",
+    summary: "Every overdue loan account is deduplicated at intake into one canonical case record shared across Borrower PayLinks, Field Agent worklists, Branch Manager reviews, and Executive governance.",
     points: [
       "Unique loan account invariant prevents double allocation across field agencies",
-      "SQLSTATE 23514 guard ensures cases mark paid only after gateway confirmation",
+      "SQLSTATE 23514 guard ensures cases mark paid only after Razorpay webhook confirmation",
       "Postgres 17 RLS policies isolate borrower PII by operational clearance level",
     ],
     actionLabel: "Inspect Core Pillars",
     actionHref: "#features",
   },
   Analytics: {
-    summary: "Multilingual field transcripts and borrower dispute notes are aggregated across city and state corridors so risk teams track repayment sentiment alongside DPD velocity.",
+    summary: "Sarvam multilingual field transcripts and borrower notes are scored with a server-side 5-language keyword lexicon and aggregated into city_sentiment and state_sentiment views (≥3 borrowers threshold).",
     points: [
-      "Supports regional voice-to-text transcripts with timestamped Promise-to-Pay dates",
-      "State-level sentiment index surfaces constructive vs stressed MSME clusters early",
-      "Feeds outcomes back into configurable risk scoring thresholds",
+      "Supports regional speech-to-text transcripts (en, hi, mr, kn, gu) with editable review before save",
+      "City & state sentiment views surface positive, neutral, negative, or insufficient_data honestly",
+      "propose_risk_weights() & review_weight_proposal() feed closed outcomes back into scoring",
     ],
     actionLabel: "Try Risk Simulator",
     actionHref: "#architecture-previews",
@@ -102,18 +104,18 @@ const DEFAULT_RESOURCE_DETAILS: Record<string, { summary: string; points: string
     summary: "Unifies fragmented spreadsheet trackers, agency field apps, and compliance logs into one auditable shared-record platform for Banks and NBFCs.",
     points: [
       "Single unified case thread vs disconnected field & digital point solutions",
-      "Zero commission leakage through gateway-verified settlement hooks",
-      "Rapid branch pilot onboarding with configurable default & escalation policies",
+      "Receipt numbers (RIQ-YYYYMMDD-NNNNNN) issued strictly after Razorpay webhook settlement",
+      "Rapid branch pilot onboarding with configurable default & contact-cap rules",
     ],
     actionLabel: "View Business Model",
     actionHref: "#pricing",
   },
   "Impact & ESG": {
-    summary: "Fair-practice compliance is enforced at the software layer with mandatory RBI quiet hours, contact frequency caps, and completely paperless settlement receipts.",
+    summary: "Fair-practice compliance is enforced at the database layer with permitted 08:00-19:00 IST contact windows, daily contact caps, and paperless settlement receipts.",
     points: [
-      "Hard 19:00-08:00 IST outbound nudge quiet-hours enforcement",
-      "Immutable SHA-256 hash-chained audit trail across every agent & system action",
-      "Zero paper field slips via offline IndexedDB sync and digital receipts",
+      "Database rules allow field/call contact strictly within 08:00-19:00 IST (3/day cap)",
+      "Immutable SHA-256 chain_v audit trail verified via verify_audit_chain() RPC",
+      "Offline IndexedDB queue replays up to 200 items within 72h via sync_agent_batch",
     ],
     actionLabel: "Review Compliance Scale",
     actionHref: "#coverage",
@@ -124,23 +126,23 @@ const LEGAL_BRIEFS: Record<"terms" | "privacy" | "disclosures", TtlBriefModal> =
   terms: {
     eyebrow: "RecoverIQ · Terms of Use",
     title: "Showcase & Pilot Platform Terms",
-    body: "This public experience demonstrates RecoverIQ's architecture using simulated portfolio figures. Live lender deployments are governed by institution-specific MSA, SLA, and RBI digital lending guidelines.",
+    body: `This public showcase demonstrates RecoverIQ using ${BACKEND_CONTRACT_SPEC.demoDataset.totalCases} simulated overdue accounts across ${BACKEND_CONTRACT_SPEC.demoDataset.citiesSummary}. Live lender deployments follow institutional SLA and RBI digital lending guidelines.`,
     points: [
-      "Public showcase metrics (₹6.25Cr sample exposure) are illustrative datasets",
-      "Production tenant isolation enforced via Supabase PostgreSQL 17 RLS",
-      "Staff workflows require authenticated role credentials in the Staff Portal",
+      "Public landing figures are simulated illustrative datasets (zero backend API calls on landing)",
+      "Live database isolation enforced via Supabase PostgreSQL 17 RLS",
+      "Operational staff workflows run inside the authenticated RecoverIQ Operations Portal",
     ],
     actionLabel: "Open Staff Portal Info",
     actionHref: "#faq",
   },
   privacy: {
     eyebrow: "RecoverIQ · Privacy & Data Protection",
-    title: "Role-Based PII Masking & Audit Security",
-    body: "RecoverIQ minimizes borrower exposure through least-privilege role views. Sensitive phone and address attributes are scoped to assigned pin-code agents while L1 and Executive views operate on masked aggregates.",
+    title: "Role-Based PII Masking & Retention Anonymisation",
+    body: "RecoverIQ minimizes borrower exposure through least-privilege role views. borrower_pii and loan_accounts are restricted to Agents and L2 Branch Managers, while L1 and Executive views receive masked identifiers and anonymised retention records.",
     points: [
       "Zero third-party ad trackers or external analytics scripts on landing",
-      "Borrower payment links operate on scoped session tokens without exposing full ledger history",
-      "Every state mutation appends to a verifiable SHA-256 hash chain",
+      "Free text in executive audit_log entries appears as [redacted] by design",
+      "Expired closed cases automatically show Anonymised (retention policy)",
     ],
     actionLabel: "Explore Compliance Controls",
     actionHref: "#coverage",
@@ -150,9 +152,9 @@ const LEGAL_BRIEFS: Record<"terms" | "privacy" | "disclosures", TtlBriefModal> =
     title: "PS-001 FinTech Engineering Specification",
     body: "Designed and engineered by Team Aether (Shubham Honyalkar, Purab Bandathe, Kunal Jadhav, Yash Vadkar) at VPPCOE & VA for Quasar 5.0.",
     points: [
-      "Dual-app split architecture: isolated Marketing Landing + Operational Staff & Borrower Portal",
-      "Regulatory guardrails: RBI 19:00-08:00 IST quiet hours & capped notification frequency",
-      "Offline-capable IndexedDB field outbox with idempotent server reconciliation",
+      "Dual-app architecture: isolated 3D Z-corridor landing + authenticated Next.js / Vite portal",
+      "Database guardrails: 08:00-19:00 IST contact window, 3/day contact cap, 72h offline sync window",
+      "Offline IndexedDB batch sync (sync_agent_batch) with idempotent duplicate handling",
     ],
     actionLabel: "Explore Stack Architecture",
     actionHref: "#operating",
@@ -971,9 +973,9 @@ function Dashboard(props: {
 
         <div className="ttl-view" key={view}>
           {view === "cases" ? (
-            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Simulated Recovery Cases</h3><p className="ttl-k">Switch to Staff Portal for live Supabase RLS worklists.</p></div><a className="ttl-btn ttl-btn-dark" href={(props.portalUrl || "http://localhost:5174") + "/login"}>Open Staff Portal</a></div>
+            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Simulated Recovery Cases</h3><p className="ttl-k">Switch to Operations Portal for live Supabase RLS worklists.</p></div><a className="ttl-btn ttl-btn-dark" href={resolvePortalTargets({ portalUrl: props.portalUrl }).loginUrl}>Open Staff Portal</a></div>
           ) : view === "followups" ? (
-            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Compliance & Follow-ups</h3><p className="ttl-k">RBI 19:00-08:00 IST quiet hours & frequency caps active.</p></div><a className="ttl-btn ttl-btn-dark" href={(props.portalUrl || "http://localhost:5174") + "/pay/demo"}>Open Borrower Pay Demo</a></div>
+            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Compliance & Follow-ups</h3><p className="ttl-k">Contact allowed 08:00-19:00 IST · 3/day cap & SMS/Email nudges active.</p></div><a className="ttl-btn ttl-btn-dark" href={resolvePortalTargets({ portalUrl: props.portalUrl }).isExternalNextApp ? resolvePortalTargets({ portalUrl: props.portalUrl }).agentUrl : resolvePortalTargets({ portalUrl: props.portalUrl }).payDemoHref}>{resolvePortalTargets({ portalUrl: props.portalUrl }).isExternalNextApp ? "Open Agent Portal" : "Open Borrower Pay Demo"}</a></div>
           ) : view === "overview" ? (
             <>
               <div className="ttl-ov-head">
@@ -1251,10 +1253,10 @@ function FlowCard({ title, amount, note, from, to, flash }: { title: string; amo
 /* ------------------------------------------------------------------ feature scenes */
 
 const SETUP_ITEMS = [
-  "Deduplicate & load overdue accounts",
-  "Compute explainable AI risk scores",
+  "Deduplicate & load 204 overdue accounts",
+  "Compute explainable risk scores (0-100)",
   "Route high-risk to pin-code agents",
-  "Send capped digital self-cure nudges",
+  "Send capped SMS & email self-cure links",
 ]
 
 function SceneSetup({ active, reduced }: { active: boolean; reduced: boolean }) {
@@ -1279,7 +1281,7 @@ function SceneSetup({ active, reduced }: { active: boolean; reduced: boolean }) 
         <div className="ttl-setup-head">
           <span>
             <b>Case intake</b>
-            <small>Batch #Q5-204 · 1,240 accounts</small>
+            <small>Batch #Q5-204 · {BACKEND_CONTRACT_SPEC.demoDataset.totalCases} demo cases</small>
           </span>
           <button type="button" className="ttl-btn ttl-btn-dark ttl-btn-sm" onClick={() => setRun((r) => r + 1)}>
             Score batch <Icon d={I.plus} size={14} />
@@ -1364,7 +1366,7 @@ function ScenePhone({ active, operating }: { active: boolean; operating: number 
                   <Icon d={I.check} size={16} stroke={2.4} />
                 </span>
                 <b>PTP in {days} days logged</b>
-                <small>Synced offline-safe with GPS stamp</small>
+                <small>Queued offline-safe · sync_agent_batch</small>
                 <button type="button" onClick={() => setSheet(false)}>
                   Done
                 </button>
@@ -1528,7 +1530,7 @@ const Coverage = React.memo(function Coverage({ title, limit, perBank, items, re
                   <dd>{formatCompact(shown[2])}</dd>
                 </div>
               </dl>
-              <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS, WhatsApp &amp; email payment links; high-risk cases route to pin-code field agents.</p>
+              <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS &amp; email payment links (WhatsApp roadmap); high-risk cases route to pin-code field agents.</p>
             </div>
             <div className="ttl-dots-wrap">
               <div className="ttl-dots" role="img" aria-label={lit + " of " + DOTS + " portfolio capacity units active"}>
@@ -2323,7 +2325,7 @@ export default function TealTreasuryLanding({
                       </div>
                       <div className="ttl-float ttl-float-2">
                         <div className="ttl-float-in">
-                          <FlowCard title="Gateway settlement" amount={1850000} note="via WhatsApp PayLink" from="Digital Self-Cure" to="Gateway Paid" />
+                          <FlowCard title="Webhook settlement" amount={1850000} note="via SMS & Email PayLink" from="Digital Self-Cure" to="Receipt RIQ-001" />
                         </div>
                       </div>
                     </div>

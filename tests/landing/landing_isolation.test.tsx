@@ -8,6 +8,7 @@ import RecoverIQLanding, { HeroPreviewDashboard } from "../../apps/landing/src/c
 import { EscalationMeterSection } from "../../apps/landing/src/components/EscalationMeterSection"
 import { HalftoneSentimentCard } from "../../apps/landing/src/components/HalftoneSentimentCard"
 import { AuditLatticePreview } from "../../apps/landing/src/components/AuditLatticePreview"
+import { resolvePortalTargets } from "../../apps/landing/src/config/portalTarget"
 
 function collectFiles(dir: string): string[] {
   const entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -31,16 +32,20 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     }
   })
 
-  it("exports HeroPreviewDashboard and links Staff Login & Borrower Pay Demo to portal", () => {
+  it("exports HeroPreviewDashboard and links Staff Login & Next.js role routes to Shubham's local portal", () => {
     expect(typeof HeroPreviewDashboard).toBe("function")
     render(<App />)
     const staffLinks = screen.getAllByRole("link", { name: /staff (login|portal)/i })
     expect(staffLinks.length).toBeGreaterThan(0)
-    expect(staffLinks[0].getAttribute("href")).toMatch(/\/login$/)
+    expect(staffLinks[0].getAttribute("href")).toBe("http://localhost:3000/login")
 
-    const payLinks = screen.getAllByRole("link", { name: /borrower pay demo/i })
-    expect(payLinks.length).toBeGreaterThan(0)
-    expect(payLinks[0].getAttribute("href")).toMatch(/\/pay\/demo$/)
+    expect(screen.getByRole("link", { name: /field agent app/i }).getAttribute("href")).toBe("http://localhost:3000/agent")
+    expect(screen.getByRole("link", { name: /l2 branch manager/i }).getAttribute("href")).toBe("http://localhost:3000/manager")
+    expect(screen.getByRole("link", { name: /executive audit/i }).getAttribute("href")).toBe("http://localhost:3000/executive")
+
+    const viteTargets = resolvePortalTargets({ portalUrl: "http://localhost:5174", portalKind: "vite" })
+    expect(viteTargets.payDemoHref).toBe("http://localhost:5174/pay/demo")
+    expect(viteTargets.agentUrl).toBe("http://localhost:5174/worklist")
   })
 
   it("EscalationMeterSection routes dynamically between digital and field tracks", () => {

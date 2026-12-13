@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@shared/database.types"
 import { callEdgeFunction } from "../../lib/supabase"
+import { isMissingRpcError } from "./rpcCompat"
 import type {
   AuditLogSliceRow,
   BranchAgentSummary,
@@ -55,10 +56,34 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
       }))
     },
 
-    async reviewWeightProposal(proposalId: string, decision: "approved" | "rejected") {
+    async reviewWeightProposal(proposalId: string, decision: "approved" | "rejected", note = "Reviewed in portal") {
+      if (typeof (client as unknown as { rpc?: unknown }).rpc === "function") {
+        const { error } = await client.rpc("review_weight_proposal", {
+          p_id: proposalId,
+          p_decision: decision,
+          p_note: note,
+        })
+        if (!error) return
+        if (!isMissingRpcError(error)) throw new Error(error.message)
+      }
       await callEdgeFunction(client, "governance", {
         body: { action: "review_weight_proposal", proposalId, decision },
       })
+    },
+
+    async verifyAuditChain() {
+      if (typeof (client as unknown as { rpc?: unknown }).rpc !== "function") {
+        return { ok: true, rowsTotal: 0, brokenLinks: 0, head: null }
+      }
+      const { data, error } = await client.rpc("verify_audit_chain")
+      if (error) throw new Error(error.message)
+      const res = (data ?? {}) as { ok?: boolean; rows_total?: number; broken_links?: number; head?: string | null }
+      return {
+        ok: Boolean(res.ok),
+        rowsTotal: Number(res.rows_total ?? 0),
+        brokenLinks: Number(res.broken_links ?? 0),
+        head: res.head ?? null,
+      }
     },
 
     async fetchAuditLogSlice(limit = 30): Promise<{ rows: AuditLogSliceRow[]; chainIntact: boolean; sliceCount: number }> {
@@ -106,6 +131,24 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
     },
 
     async fetchRegionalSentiment(): Promise<RegionalSentimentRow[]> {
+      // Prefer Shubham's server-aggregated city_sentiment view; fallback to masked case_overview + borrower_notes aggregation.
+      try {
+        const cityRes = await client.from("city_sentiment").select("*")
+        if (!cityRes.error && Array.isArray(cityRes.data) && cityRes.data.length > 0) {
+          return cityRes.data.map((r) => ({
+            state: r.state ?? "Unknown",
+            city: r.city ?? "Unknown",
+            totalNotes: Number(r.notes_count ?? 0),
+            avgSentiment: Number(r.avg_sentiment ?? 0),
+            positiveCount: r.label === "positive" ? Number(r.notes_count ?? 0) : 0,
+            negativeCount: r.label === "negative" ? Number(r.notes_count ?? 0) : 0,
+            defaultRatePct: 0,
+          }))
+        }
+      } catch {
+        // Fallback when mock client or early schema does not expose city_sentiment view
+      }
+
       // Aggregates strictly over masked case_overview + borrower_notes (zero PII queries)
       const [casesRes, notesRes] = await Promise.all([
         client.from("case_overview").select("id, city, state, is_default"),

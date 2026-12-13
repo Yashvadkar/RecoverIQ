@@ -233,4 +233,65 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     const audit = await gov.fetchAuditLogSlice(30)
     expect(audit.chainIntact).toBe(false)
   })
+
+  it("aligns borrower_notes insert & batch offline sync with Shubham's RPCs (sync_agent_batch, review_weight_proposal, city_sentiment)", async () => {
+    const insertedNotes: Array<Record<string, unknown>> = []
+    const rpcCalls: Array<{ fn: string; args: unknown }> = []
+
+    const shubhamClient = {
+      from: (table: string) => ({
+        insert: async (payload: Record<string, unknown>) => {
+          if (table === "borrower_notes") insertedNotes.push(payload)
+          return { error: null }
+        },
+        select: () => ({
+          data:
+            table === "city_sentiment"
+              ? [{ state: "Maharashtra", city: "Pune", borrowers_with_notes: 4, notes_count: 6, avg_sentiment: 0.5, label: "positive" }]
+              : [],
+          error: null,
+        }),
+      }),
+      rpc: vi.fn(async (fn: string, args: unknown) => {
+        rpcCalls.push({ fn, args })
+        if (fn === "sync_agent_batch") {
+          const items = (args as { p_items: Array<{ id: string; kind: string }> }).p_items
+          return {
+            data: items.map((it) => ({ id: it.id, kind: it.kind, status: "accepted" })),
+            error: null,
+          }
+        }
+        return { data: { ok: true }, error: null }
+      }),
+    }
+
+    const field = createFieldAdapter(shubhamClient as never)
+    await field.addBorrowerNote({ caseId: "case-1", body: "Promised Friday", language: "en", source: "typed", sentiment: 1 }, "user-a")
+    expect(insertedNotes).toHaveLength(1)
+    expect(insertedNotes[0].sentiment).toBeUndefined()
+    expect(typeof insertedNotes[0].recorded_at).toBe("string")
+
+    await enqueueOfflineVisit("user-a", {
+      id: "visit-rpc-1",
+      caseId: "case-1",
+      userId: "user-a",
+      checkedInAt: "2026-12-09T10:00:00.000Z",
+      lat: 18.52,
+      lng: 73.85,
+      accuracyM: 10,
+      outcome: "met_borrower",
+      status: "pending",
+    })
+    const syncRes = await field.syncOfflineVisitsSummary("user-a")
+    expect(syncRes.synced).toBe(1)
+    expect(rpcCalls.some((c) => c.fn === "sync_agent_batch")).toBe(true)
+
+    const gov = createGovernanceAdapter(shubhamClient as never)
+    const sentRows = await gov.fetchRegionalSentiment()
+    expect(sentRows[0].city).toBe("Pune")
+    expect(sentRows[0].avgSentiment).toBe(0.5)
+
+    await gov.reviewWeightProposal("wp-1", "approved")
+    expect(rpcCalls.some((c) => c.fn === "review_weight_proposal")).toBe(true)
+  })
 })

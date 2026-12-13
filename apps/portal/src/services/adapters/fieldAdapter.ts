@@ -6,6 +6,7 @@ import {
   quarantineOfflineVisit,
   removeOfflineVisit,
 } from "../offline/visitOutbox"
+import { isMissingRpcError } from "./rpcCompat"
 import type {
   BorrowerNoteInput,
   DisputeInput,
@@ -24,9 +25,54 @@ function isPermanentDbRejection(code?: string): boolean {
 export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapter {
   async function syncOfflineVisitsSummary(userId: string): Promise<VisitSyncSummary> {
     const queued = await listOfflineVisits(userId)
+    if (queued.length === 0) {
+      return { synced: 0, failedPermanent: 0, pending: 0 }
+    }
+
     let synced = 0
     let failedPermanent = 0
     let pending = 0
+
+    // Prefer Shubham's idempotent sync_agent_batch(p_items) RPC when deployed; fallback gracefully to per-row visits.upsert.
+    if (typeof (client as unknown as { rpc?: unknown }).rpc === "function") {
+      try {
+        const batch = queued.slice(0, 200)
+        const pItems = batch.map((row) => ({
+          kind: "visit" as const,
+          id: row.id,
+          case_id: row.caseId,
+          checked_in_at: row.checkedInAt,
+          lat: row.lat,
+          lng: row.lng,
+          accuracy_m: row.accuracyM,
+          outcome: row.outcome,
+        }))
+        const { data, error } = await client.rpc("sync_agent_batch", { p_items: pItems })
+        if (!error && Array.isArray(data)) {
+          const byId = new Map(batch.map((r) => [r.id, r]))
+          for (const item of data as Array<{ id?: string; status?: string; error?: string }>) {
+            const id = item.id ?? ""
+            if (!id || !byId.has(id)) continue
+            if (item.status === "accepted" || item.status === "duplicate") {
+              await removeOfflineVisit(userId, id)
+              synced += 1
+            } else if (item.status === "rejected") {
+              await quarantineOfflineVisit(userId, id, "RPC_REJECTED", item.error ?? "Rejected by sync_agent_batch")
+              failedPermanent += 1
+            } else {
+              pending += 1
+            }
+          }
+          const untouched = Math.max(0, queued.length - batch.length)
+          return { synced, failedPermanent, pending: pending + untouched }
+        }
+        if (error && !isMissingRpcError(error)) {
+          return { synced: 0, failedPermanent: 0, pending: queued.length }
+        }
+      } catch {
+        // Fallback to row-by-row upsert below
+      }
+    }
 
     for (const row of queued) {
       try {
@@ -126,13 +172,14 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
     syncOfflineVisitsSummary,
 
     async addBorrowerNote(input: BorrowerNoteInput, userId: string) {
+      // Server computes sentiment, sentiment_score, and sentiment_terms from body/language per BACKEND_CONTRACT §5 & §11.
       const { error } = await client.from("borrower_notes").insert({
         case_id: input.caseId,
         agent_id: userId,
         body: input.body.trim(),
         language: input.language,
         source: input.source,
-        sentiment: input.sentiment,
+        recorded_at: new Date().toISOString(),
       })
       if (error) throw new Error(error.message)
     },

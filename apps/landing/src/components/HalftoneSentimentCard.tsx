@@ -33,11 +33,14 @@ export function HalftoneSentimentCard() {
       <div style={{ position: "relative", zIndex: 1, display: "grid", gap: "1rem" }}>
         <div>
           <span style={{ fontSize: "0.72rem", letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--rq-deep-muted, #93aaa6)" }}>
-            Kelder Corridor Bento · City & State Index
+            City &amp; State Index · Keyword Lexicon (en / hi / mr / kn / gu)
           </span>
           <h3 id="kelder-sentiment-title" style={{ margin: "0.3rem 0 0", fontSize: "1.2rem" }}>
             Multilingual Repayment Sentiment
           </h3>
+          <p style={{ margin: "0.25rem 0 0", fontSize: "0.74rem", color: "var(--rq-deep-muted, #93aaa6)" }}>
+            Aggregated server-side across ≥3 borrowers per city/state (insufficient_data shown below threshold).
+          </p>
         </div>
 
         <div style={{ display: "grid", gap: "0.65rem" }}>

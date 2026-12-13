@@ -46,10 +46,10 @@ export function AuditLatticePreview() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
           <div>
             <span style={{ fontSize: "0.72rem", letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--rq-gold, #726321)" }}>
-              Artefakt & Calder Venn · Cryptographic Proof
+              Cryptographic Proof · verify_audit_chain()
             </span>
             <h3 id="artefakt-audit-title" style={{ margin: "0.3rem 0 0", fontSize: "1.2rem" }}>
-              Gateway-Confirmed Receipt Seal
+              Webhook-Confirmed Receipt Seal
             </h3>
           </div>
           <span
@@ -68,7 +68,7 @@ export function AuditLatticePreview() {
         </div>
 
         <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--rq-muted, #66726f)", lineHeight: 1.55 }}>
-          Postgres enforces SQLSTATE <code>23514</code> before any case transitions to <code>paid</code> or <code>closed</code>, linking every mutation onto the append-only SHA-256 chain.
+          Postgres enforces SQLSTATE <code>23514</code> so only Razorpay webhook confirmation marks cases <code>paid</code>, linking redacted entries onto the <code>chain_v</code> SHA-256 trail.
         </p>
 
         <div

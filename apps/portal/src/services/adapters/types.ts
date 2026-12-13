@@ -48,14 +48,18 @@ export interface CaseSummaryRow {
   city: string
   state: string
   pincode: string
+  amountRecovered?: number
+  amountRemaining?: number
+  preferredLanguage?: string
 }
 
 export interface BorrowerPiiRow {
   borrower_id: string
   full_name: string
-  phone: string
+  phone: string | null
   email: string | null
   address: string | null
+  anonymised_at?: string | null
 }
 
 export interface LoanAccountRow {
@@ -109,7 +113,7 @@ export interface BorrowerNoteInput {
   body: string
   language: string
   source: "typed" | "voice"
-  sentiment: -1 | 0 | 1
+  sentiment?: -1 | 0 | 1
 }
 
 export interface PtpInput {
@@ -195,6 +199,7 @@ export interface AuditLogSliceRow {
   prevHash: string | null
   rowHash: string | null
   linkValid: boolean | null
+  chainVersion?: number
 }
 
 export interface ConfigEntry {
@@ -234,8 +239,9 @@ export interface GovernanceAdapter {
   fetchConfig(): Promise<ConfigEntry[]>
   updateConfig(key: string, value: unknown): Promise<ConfigEntry>
   fetchWeightProposals(): Promise<WeightProposalRow[]>
-  reviewWeightProposal(proposalId: string, decision: "approved" | "rejected"): Promise<void>
+  reviewWeightProposal(proposalId: string, decision: "approved" | "rejected", note?: string): Promise<void>
   fetchAuditLogSlice(limit?: number): Promise<{ rows: AuditLogSliceRow[]; chainIntact: boolean; sliceCount: number }>
+  verifyAuditChain?: () => Promise<{ ok: boolean; rowsTotal: number; brokenLinks: number; head: string | null }>
   fetchRegionalSentiment(): Promise<RegionalSentimentRow[]>
   fetchBranchOverview(): Promise<{
     agents: BranchAgentSummary[]

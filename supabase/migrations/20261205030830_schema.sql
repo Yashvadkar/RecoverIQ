@@ -1,26 +1,16 @@
 -- ============ EXTENSIONS, SCHEMA, ENUMS ============
 create schema if not exists private;
-
 create extension if not exists pgcrypto with schema extensions;
 
 create type public.user_role as enum ('agent','l2_manager','l1_manager','executive');
-
 create type public.case_status as enum ('new','assigned','in_progress','promise_made','digital_nudged','dispute','escalated','payment_pending','paid','closed');
-
 create type public.case_channel as enum ('unrouted','field','digital');
-
 create type public.risk_band as enum ('low','medium','high');
-
 create type public.ptp_status as enum ('open','kept','broken');
-
 create type public.payment_status as enum ('initiated','confirmed','failed','refunded');
-
 create type public.nudge_channel as enum ('sms','whatsapp','email');
-
 create type public.nudge_status as enum ('queued','sent','delivered','failed','blocked');
-
 create type public.dispute_status as enum ('open','under_review','resolved','rejected');
-
 create type public.proposal_status as enum ('pending','approved','rejected');
 
 -- ============ ORG STRUCTURE ============
@@ -123,15 +113,10 @@ create table public.cases (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
 create index on public.cases (assigned_agent_id);
-
 create index on public.cases (branch_id);
-
 create index on public.cases (region_id);
-
 create index on public.cases (status);
-
 create index on public.cases (risk_score desc);
 
 create table public.risk_scores (
@@ -143,7 +128,6 @@ create table public.risk_scores (
   model_version text not null,
   computed_at timestamptz not null default now()
 );
-
 create index on public.risk_scores (case_id, computed_at desc);
 
 create table public.case_events (
@@ -154,7 +138,6 @@ create table public.case_events (
   payload jsonb not null default '{}',
   created_at timestamptz not null default now()
 );
-
 create index on public.case_events (case_id, created_at desc);
 
 -- ============ FIELD ACTIVITY ============
@@ -171,9 +154,7 @@ create table public.visits (
   outcome text,
   created_at timestamptz not null default now()
 );
-
 create index on public.visits (case_id);
-
 create index on public.visits (agent_id, checked_in_at desc);
 
 create table public.borrower_notes (
@@ -186,7 +167,6 @@ create table public.borrower_notes (
   sentiment smallint check (sentiment between -1 and 1),
   created_at timestamptz not null default now()
 );
-
 create index on public.borrower_notes (case_id, created_at desc);
 
 create table public.promises_to_pay (
@@ -199,9 +179,7 @@ create table public.promises_to_pay (
   created_at timestamptz not null default now(),
   resolved_at timestamptz
 );
-
 create index on public.promises_to_pay (case_id);
-
 create index on public.promises_to_pay (status, promised_date);
 
 -- ============ PAYMENTS ============
@@ -217,7 +195,6 @@ create table public.payments (
   created_at timestamptz not null default now(),
   confirmed_at timestamptz
 );
-
 create index on public.payments (case_id);
 
 -- Webhook idempotency: insert the gateway event id first; if it conflicts, skip.
@@ -239,7 +216,6 @@ create table public.nudges (
   created_at timestamptz not null default now(),
   sent_at timestamptz
 );
-
 create index on public.nudges (case_id, created_at desc);
 
 create table public.disputes (
@@ -252,7 +228,6 @@ create table public.disputes (
   created_at timestamptz not null default now(),
   resolved_at timestamptz
 );
-
 create index on public.disputes (case_id);
 
 create table public.weight_proposals (
@@ -294,9 +269,7 @@ create table public.audit_log (
   prev_hash text,
   row_hash text
 );
-
 create index on public.audit_log (entity, entity_id);
-
 create index on public.audit_log (created_at desc);
 
 -- ============ TRIGGER FUNCTIONS ============
@@ -375,16 +348,13 @@ end $$;
 -- ============ ATTACH TRIGGERS ============
 create trigger cases_a_guard before insert or update of status on public.cases
   for each row execute function private.guard_paid_closed();
-
 create trigger cases_b_touch before update on public.cases
   for each row execute function private.touch_case();
 
 create trigger audit_chain_trg before insert on public.audit_log
   for each row execute function private.audit_chain();
-
 create trigger audit_no_mutation before update or delete on public.audit_log
   for each row execute function private.audit_immutable();
-
 create trigger audit_no_truncate before truncate on public.audit_log
   for each statement execute function private.audit_immutable();
 

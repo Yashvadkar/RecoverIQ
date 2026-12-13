@@ -1,8 +1,6 @@
 -- ============ LOCK EVERYTHING DOWN FIRST ============
 revoke all on all tables in schema public from anon, authenticated;
-
 revoke all on all sequences in schema public from anon, authenticated;
-
 alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
 
 do $$
@@ -18,19 +16,16 @@ create function private.app_role() returns public.user_role
 language sql stable security definer set search_path = '' as $$
   select role from public.profiles where id = (select auth.uid()) and is_active
 $$;
-
 create function private.app_branch() returns uuid
 language sql stable security definer set search_path = '' as $$
   select branch_id from public.profiles where id = (select auth.uid()) and is_active
 $$;
-
 create function private.app_region() returns uuid
 language sql stable security definer set search_path = '' as $$
   select region_id from public.profiles where id = (select auth.uid()) and is_active
 $$;
 
 grant usage on schema private to authenticated;
-
 grant execute on function private.app_role(), private.app_branch(), private.app_region() to authenticated;
 
 -- ============ READ GRANTS ============
@@ -47,9 +42,7 @@ grant insert on public.visits, public.borrower_notes, public.promises_to_pay, pu
 
 -- ============ POLICIES ============
 create policy ref_regions on public.regions for select to authenticated using (true);
-
 create policy ref_branches on public.branches for select to authenticated using (true);
-
 create policy ref_config on public.config for select to authenticated using (true);
 
 create policy profiles_select on public.profiles for select to authenticated using (
@@ -85,7 +78,6 @@ create policy pii_select on public.borrower_pii for select to authenticated usin
   (select private.app_role()) in ('agent','l2_manager')
   and exists (select 1 from public.cases c where c.borrower_id = borrower_pii.borrower_id)
 );
-
 create policy loan_accounts_select on public.loan_accounts for select to authenticated using (
   (select private.app_role()) in ('agent','l2_manager')
   and exists (select 1 from public.cases c where c.account_id = loan_accounts.id)
@@ -111,17 +103,14 @@ create policy visits_insert on public.visits for insert to authenticated with ch
   agent_id = (select auth.uid())
   and exists (select 1 from public.cases c where c.id = visits.case_id)
 );
-
 create policy notes_insert on public.borrower_notes for insert to authenticated with check (
   agent_id = (select auth.uid())
   and exists (select 1 from public.cases c where c.id = borrower_notes.case_id)
 );
-
 create policy ptp_insert on public.promises_to_pay for insert to authenticated with check (
   created_by = (select auth.uid())
   and exists (select 1 from public.cases c where c.id = promises_to_pay.case_id)
 );
-
 create policy disputes_insert on public.disputes for insert to authenticated with check (
   raised_by = (select auth.uid())
   and exists (select 1 from public.cases c where c.id = disputes.case_id)
@@ -131,11 +120,9 @@ create policy disputes_insert on public.disputes for insert to authenticated wit
 create policy proposals_select on public.weight_proposals for select to authenticated using (
   (select private.app_role()) in ('l1_manager','executive')
 );
-
 create policy audit_select on public.audit_log for select to authenticated using (
   (select private.app_role()) = 'executive'
 );
-
 -- payment_events: no policies, so server-only.
 
 -- ============ SAFE CASE VIEW FOR THE UI ============
@@ -153,7 +140,6 @@ select
   b.masked_name, b.masked_phone, b.city, b.state, b.pincode
 from public.cases c
 join public.borrowers b on b.id = c.borrower_id;
-
 grant select on public.case_overview to authenticated;
 
 -- ============ REALTIME (RLS still applies) ============

@@ -1,6 +1,5 @@
 -- External id so re-imports update the same borrower instead of duplicating.
 alter table public.borrowers add column external_ref text;
-
 create unique index borrowers_external_ref_key on public.borrowers (external_ref);
 
 -- ============ MASKING ============
@@ -163,5 +162,4 @@ end $$;
 
 -- Callable only from trusted server code.
 revoke all on function public.intake_overdue_accounts(jsonb, uuid) from public, anon, authenticated;
-
 grant execute on function public.intake_overdue_accounts(jsonb, uuid) to service_role;
