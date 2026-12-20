@@ -75,14 +75,13 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     expect(screen.getByText(/guard_paid_closed/i)).toBeInTheDocument()
   })
 
-  it("mounts 12 sequential [data-station] sections splitting hero-entry and console-stage, plus WaypointRail", () => {
+  it("mounts 11 sequential [data-station] sections with unified hero-entry console stage, plus WaypointRail", () => {
     const { container } = render(<App />)
     const stations = Array.from(container.querySelectorAll("[data-station]")).map((el) =>
       el.getAttribute("data-station"),
     )
     expect(stations).toEqual([
       "hero-entry",
-      "console-stage",
       "benefits",
       "pillars",
       "architecture-previews",
@@ -96,7 +95,8 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     ])
 
     const hero = container.querySelector('[data-station="hero-entry"]')!
-    expect(hero.querySelector(".ttl-device-wrap")).toBeNull()
+    expect(hero.querySelector(".ttl-merged-console-wrap")).not.toBeNull()
+    expect(container.querySelector(".ttl-root")?.getAttribute("data-merged-hero")).toBe("true")
     expect(screen.getByRole("navigation", { name: /section depth waypoints/i })).toBeInTheDocument()
   })
 
@@ -119,7 +119,7 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
 
     try {
       const { unmount } = render(<App />)
-      fireEvent.click(screen.getByRole("button", { name: /05 simulator/i }))
+      fireEvent.click(screen.getByRole("button", { name: /04 simulator/i }))
       expect(scrollSpy).toHaveBeenCalled()
 
       scrollSpy.mockClear()

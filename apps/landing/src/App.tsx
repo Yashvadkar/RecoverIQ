@@ -7,8 +7,9 @@ export default function App() {
     <RecoverIQLanding
       brand="RecoverIQ"
       palette="teal"
+      mergeHeroAndConsole
       portalUrl={PORTAL_TARGETS.baseUrl}
-      fund={`Retail & MSME Overdue Portfolio · ${BACKEND_CONTRACT_SPEC.demoDataset.totalCases} Demo Cases`}
+      fund={`Retail & MSME Portfolio · ${BACKEND_CONTRACT_SPEC.demoDataset.totalCases} Cases`}
       nav={{
         products: [
           { label: "Risk Scoring", text: "Deterministic & AI-assisted scoring with explainable reasons.", href: "#features" },
@@ -24,8 +25,8 @@ export default function App() {
         cta: { label: "Request Pilot", href: "#get-started" },
       }}
       hero={{
-        title: "One case. One trail.\n*Full* visibility.",
-        text: "RecoverIQ converts overdue-account intakes into prioritized field & digital recovery queues—enforcing 08:00-19:00 IST contact windows, offline IndexedDB check-ins, Razorpay webhook verification, and SHA-256 audit chains.",
+        title: "Prioritize overdue loans into *auditable* recovery.",
+        text: "Deduplicates intake, scores risk with explainable factors, and unites field agents, paylinks, and audit trails.",
         primary: { label: "Request pilot", href: "#get-started" },
         secondary: { label: PORTAL_TARGETS.payDemoLabel, href: PORTAL_TARGETS.payDemoHref },
       }}
