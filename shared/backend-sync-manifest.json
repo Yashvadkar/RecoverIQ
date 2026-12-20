@@ -1,9 +1,9 @@
 {
   "upstreamRepo": "https://github.com/honyalkarshubham07-byte/RecoverIQ",
   "branch": "main",
-  "headSha": "b6e8b44c556afbd08a536ef8706d0be8ce0918a3",
-  "syncedAt": "2026-12-13T17:23:29.179Z",
-  "migrationCount": 14,
+  "headSha": "69109a18b9e0e39d48a54029eca5887e2c297663",
+  "syncedAt": "2026-12-20T07:10:14.860Z",
+  "migrationCount": 19,
   "migrations": [
     "20261205030830_schema.sql",
     "20261205031010_rls.sql",
@@ -18,6 +18,11 @@
     "20261207125914_hardening.sql",
     "20261207134655_fix_retention_zero_days.sql",
     "20261208141950_fix_config_trigger.sql",
-    "20261209114928_qa_fixes.sql"
+    "20261209114928_qa_fixes.sql",
+    "20261212022956_ops.sql",
+    "20261212092700_engine_routing.sql",
+    "20261213090000_borrower_portal_core.sql",
+    "20261214090000_borrower_portal_runtime.sql",
+    "20261215090000_pincode_geo_and_visit_suggestions.sql"
   ]
 }
