@@ -90,15 +90,12 @@ export interface VisitCheckInInput {
   lat?: number
   lng?: number
   accuracyM?: number | null
-  branchLat?: number
-  branchLng?: number
   outcome: string
 }
 
 export interface VisitSyncResult {
   id: string
   queued: boolean
-  fallbackGpsUsed: boolean
   checkedInAt: string
 }
 
@@ -128,6 +125,7 @@ export interface DisputeInput {
 }
 
 export interface PublicPaySummary {
+  checkoutUrl: string | null
   caseId: string
   accountMasked: string
   borrowerMaskedName: string
@@ -137,17 +135,6 @@ export interface PublicPaySummary {
   overdueSince: string
   missedEmis: number
   status: CaseStatus
-}
-
-export interface PaymentReceipt {
-  paymentId: string
-  caseId: string
-  gatewayOrderId: string
-  gatewayPaymentId: string
-  amount: number
-  method: string
-  confirmedAt: string
-  caseStatus: CaseStatus
 }
 
 export interface WeightProposalPayload {
@@ -172,7 +159,7 @@ export interface RegionalSentimentRow {
   state: string
   city: string
   totalNotes: number
-  avgSentiment: number
+  avgSentiment: number | null
   positiveCount: number
   negativeCount: number
   defaultRatePct: number
@@ -221,7 +208,7 @@ export interface CasesAdapter {
   getCaseDetail(caseId: string, role: AppRole): Promise<CaseDetailBundle>
   subscribeCaseChanges(onChange: () => void): () => void
   assignCase(caseId: string, agentId: string | null, channel?: CaseChannel): Promise<void>
-  escalateBrokenPtp(caseId: string, ptpId?: string): Promise<void>
+  escalateBrokenPtp(caseId: string, ptpId: string): Promise<void>
   resolveDispute(caseId: string, disputeId: string, status: "under_review" | "resolved" | "rejected"): Promise<void>
   dispatchNudge(caseId: string, channel: "sms" | "whatsapp" | "email", overrideIsoTime?: string): Promise<{ blocked: boolean; reason?: string | null }>
 }
@@ -254,13 +241,7 @@ export interface GovernanceAdapter {
 
 export interface PayLinkAdapter {
   fetchPublicCaseSummary(caseId: string, token: string): Promise<PublicPaySummary>
-  submitDemoPaymentConfirmation(
-    caseId: string,
-    token: string,
-    amount: number,
-    method: string,
-    idempotencyKey?: string,
-  ): Promise<PaymentReceipt>
   submitBorrowerPtp(caseId: string, token: string, promisedDate: string, promisedAmount: number): Promise<void>
+  submitBorrowerDispute?(caseId: string, token: string, reason: string): Promise<void>
   submitBorrowerHardship(caseId: string, token: string, reason: string): Promise<void>
 }

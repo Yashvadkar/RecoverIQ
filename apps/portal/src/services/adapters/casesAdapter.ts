@@ -89,22 +89,29 @@ export function createCasesAdapter(client: SupabaseClient<Database>): CasesAdapt
         client.from("case_events").select("*").eq("case_id", caseId).order("created_at", { ascending: false }).limit(25),
       ])
 
+      for (const result of [riskRes, visitsRes, notesRes, ptpsRes, dispRes, payRes, nudgeRes, evtRes]) {
+        if (result.error) throw new Error(result.error.message)
+      }
+
       let pii: BorrowerPiiRow | null = null
       let loanAccount: LoanAccountRow | null = null
 
       // Role PII boundary: ONLY query borrower_pii & loan_accounts for agent / l2_manager
       if (role === "agent" || role === "l2_manager") {
-        const { data: rawCase } = await client
+        const { data: rawCase, error: caseError } = await client
           .from("cases")
           .select("borrower_id, account_id")
           .eq("id", caseId)
           .single()
 
+        if (caseError) throw new Error(caseError.message)
         if (rawCase) {
           const [piiRes, accRes] = await Promise.all([
             client.from("borrower_pii").select("*").eq("borrower_id", rawCase.borrower_id).single(),
             client.from("loan_accounts").select("id, account_number, product, emi_amount, outstanding_amount").eq("id", rawCase.account_id).single(),
           ])
+          if (piiRes.error) throw new Error(piiRes.error.message)
+          if (accRes.error) throw new Error(accRes.error.message)
           if (piiRes.data) pii = piiRes.data
           if (accRes.data) {
             loanAccount = {
@@ -165,7 +172,7 @@ export function createCasesAdapter(client: SupabaseClient<Database>): CasesAdapt
       })
     },
 
-    async escalateBrokenPtp(caseId: string, ptpId?: string) {
+    async escalateBrokenPtp(caseId: string, ptpId: string) {
       await callEdgeFunction(client, "branch-cases", {
         body: { action: "escalate_broken_ptp", caseId, ptpId },
       })

@@ -1,7 +1,10 @@
 import * as React from "react"
+
+import { AccountCard } from "./account-card"
+import "./self-cure.css"
 import { useParams, useSearchParams } from "react-router"
 import { createPayLinkAdapter } from "../services/adapters/paylinkAdapter"
-import type { PayLinkAdapter, PaymentReceipt, PublicPaySummary } from "../services/adapters/types"
+import type { PayLinkAdapter, PublicPaySummary } from "../services/adapters/types"
 
 export function PublicPayPage({
   paylinkAdapter: injectedAdapter,
@@ -10,206 +13,193 @@ export function PublicPayPage({
 } = {}) {
   const { caseId = "demo" } = useParams()
   const [searchParams] = useSearchParams()
-  const token = searchParams.get("t") ?? (caseId === "demo" ? "demo" : "")
+  const token = searchParams.get("t") ?? ""
   const adapter = React.useMemo(() => injectedAdapter ?? createPayLinkAdapter(), [injectedAdapter])
+  return <Resolution key={JSON.stringify([caseId, token])} caseId={caseId} token={token} adapter={adapter} />
+}
 
-  const [summary, setSummary] = React.useState<PublicPaySummary | null>(null)
-  const [receipt, setReceipt] = React.useState<PaymentReceipt | null>(null)
-  const [attemptKey] = React.useState(() => `evt_${caseId}_${crypto.randomUUID()}`)
-  const [method, setMethod] = React.useState("upi_intent")
-  const [ptpDate, setPtpDate] = React.useState(() => new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10))
+const demoSummary: PublicPaySummary = {
+  caseId: "demo", accountMasked: "XXXX9038", borrowerMaskedName: "Sample borrower",
+  city: "Pune", state: "Maharashtra", overdueAmount: 9200, overdueSince: "2026-11-07",
+  missedEmis: 2, status: "digital_nudged", checkoutUrl: null,
+}
+
+function Resolution({ caseId, token, adapter }: { caseId: string; token: string; adapter: PayLinkAdapter }) {
+  const demo = caseId === "demo"
+  const [summary, setSummary] = React.useState<PublicPaySummary | null>(demo ? demoSummary : null)
+  const [revision, refresh] = React.useReducer((n: number) => n + 1, 0)
+  const [ptpDate, setPtpDate] = React.useState(() => new Date(Date.now() + 4 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))
+  const [disputeReason, setDisputeReason] = React.useState("")
   const [hardshipReason, setHardshipReason] = React.useState("")
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [busy, setBusy] = React.useState(false)
+  const [pending, setPending] = React.useState<"promise" | "support" | "dispute" | null>(null)
+  const [action, setAction] = React.useState<"pay" | "promise" | "support" | "dispute">("pay")
 
   React.useEffect(() => {
-    void (async () => {
-      try {
-        const s = await adapter.fetchPublicCaseSummary(caseId, token)
-        setSummary(s)
-        setError(null)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load resolution summary")
-      }
-    })()
-  }, [adapter, caseId, token])
-
-  const isTerminal = summary?.status === "paid" || summary?.status === "closed"
-
-  const handlePayNow = async () => {
-    if (!summary || isTerminal) return
-    setBusy(true)
+    if (demo) return
+    let active = true
     setError(null)
+    setSummary(null)
+    adapter.fetchPublicCaseSummary(caseId, token).then(
+      (data) => { if (active) setSummary(data) },
+      (err) => { if (active) setError(err instanceof Error ? err.message : "Unable to load resolution summary") },
+    )
+    return () => { active = false }
+  }, [adapter, caseId, token, demo, revision])
+
+  const settled = summary?.status === "paid" || summary?.status === "closed"
+  const amount = "₹" + (settled ? 0 : summary?.overdueAmount ?? 0).toLocaleString("en-IN")
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+
+  async function submit(event: React.FormEvent, kind: "promise" | "support" | "dispute") {
+    event.preventDefault()
+    if (!summary || pending || settled) return
+    setAction(kind)
+    setError(null)
+    setStatusNotice(null)
+    if (kind === "support" && !hardshipReason.trim()) {
+      setError("Please describe the help you need.")
+      return
+    }
+    if (demo) {
+      setStatusNotice(kind === "promise" ? "Promise preview only. No promise was saved." : "Request preview only. No details were submitted.")
+      return
+    }
+    setPending(kind)
     try {
-      const rec = await adapter.submitDemoPaymentConfirmation(caseId, token, summary.overdueAmount, method, attemptKey)
-      setReceipt(rec)
-      setSummary({ ...summary, status: rec.caseStatus })
+      if (kind === "promise") {
+        await adapter.submitBorrowerPtp(caseId, token, ptpDate, summary.overdueAmount)
+        setStatusNotice("Promise-to-Pay scheduled for " + ptpDate + ".")
+      } else if (kind === "dispute") {
+        if (!adapter.submitBorrowerDispute) throw new Error("Disputes unavailable")
+        await adapter.submitBorrowerDispute(caseId, token, disputeReason.trim())
+        setStatusNotice("Dispute submitted for review.")
+        setDisputeReason("")
+      } else {
+        await adapter.submitBorrowerHardship(caseId, token, hardshipReason.trim())
+        setStatusNotice("Hardship support request submitted for branch review.")
+        setHardshipReason("")
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Payment confirmation failed")
+      setError(err instanceof Error ? err.message : "Unable to submit. Please try again.")
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }
 
+  function feedback(kind: typeof action) {
+    if (kind !== action) return null
+    if (error) return <p role="alert">{error}</p>
+    if (statusNotice) return <p role="status">{statusNotice}</p>
+    return null
+  }
+
   return (
-    <div style={{ minHeight: "100vh", background: "var(--rq-page)", padding: "2rem 1rem" }}>
-      <div style={{ maxWidth: "680px", margin: "0 auto", display: "grid", gap: "1.25rem" }}>
-        <div className="rq-card" style={{ display: "grid", gap: "0.75rem", padding: "1.6rem" }}>
-          <span style={{ fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--rq-gold)" }}>
-            RecoverIQ Self-Cure Resolution Portal
-          </span>
-          <h1 style={{ margin: 0, fontSize: "1.55rem" }}>Choose a clear resolution option</h1>
-          <p style={{ margin: 0, color: "var(--rq-muted)", lineHeight: 1.55 }}>
-            No penalties or hidden terms. Review your account summary below and pick whichever path fits today.
-          </p>
-
-          {error ? (
-            <div role="alert" className="rq-pill rq-pill-bad">{error}</div>
-          ) : null}
-
-          {summary ? (
-            <div className="rq-card" style={{ background: "var(--rq-page)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.75rem" }}>
-              <div>
-                <div style={{ fontSize: "0.74rem", color: "var(--rq-muted)" }}>Account</div>
-                <strong className="rq-tabular">{summary.accountMasked}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.74rem", color: "var(--rq-muted)" }}>Borrower</div>
-                <strong>{summary.borrowerMaskedName}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.74rem", color: "var(--rq-muted)" }}>Overdue Amount</div>
-                <strong className="rq-tabular">₹{summary.overdueAmount.toLocaleString("en-IN")}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.74rem", color: "var(--rq-muted)" }}>Status</div>
-                <span className="rq-pill">{summary.status}</span>
-              </div>
-            </div>
-          ) : (
-            <div>Loading account summary...</div>
-          )}
-        </div>
-
-        {isTerminal && !receipt ? (
-          <section className="rq-card" style={{ border: "2px solid var(--rq-good)", display: "grid", gap: "0.45rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong>Account Already Settled</strong>
-              <span className="rq-pill rq-pill-good">{summary?.status}</span>
-            </div>
-            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--rq-muted)" }}>
-              No further payment, Promise-to-Pay, or hardship action is required for {summary?.accountMasked}.
-            </p>
+    <div className="rq-cure">
+      <header>
+        <span className="rq-cure-brand">
+          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="currentColor" />
+            <path d="M8.5 9.5h4l3.5 9 3.5-9h4L17.6 23h-3.2z" fill="#f5f4ee" />
+            <circle cx="16" cy="9.6" r="1.6" fill="#dac276" />
+          </svg>RecoverIQ
+        </span>
+        <span className="rq-cure-context">{demo ? "Demo account" : "Borrower services"}</span>
+      </header>
+      <main>
+        {!summary ? (
+          <section className="rq-cure-empty">
+            <h1>{error ? "Link unavailable" : "Checking your account…"}</h1>
+            {error && <><p role="alert">{error}</p><button className="rq-btn" onClick={refresh}>Try again</button></>}
           </section>
-        ) : null}
-
-        {/* Calder Venn Stamped Receipt Card */}
-        {receipt ? (
-          <section className="rq-card" style={{ border: "2px solid var(--rq-good)", display: "grid", gap: "0.55rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong>Gateway-Confirmed Receipt Seal</strong>
-              <span className="rq-pill rq-pill-good">guard_paid_closed verified</span>
-            </div>
-            <div className="rq-tabular" style={{ fontSize: "0.86rem" }}>
-              Gateway Payment ID: <strong>{receipt.gatewayPaymentId}</strong> · Order {receipt.gatewayOrderId}
-            </div>
-            <div className="rq-tabular" style={{ fontSize: "0.86rem" }}>
-              Amount Settled: ₹{receipt.amount.toLocaleString("en-IN")} · Case Status: <strong>{receipt.caseStatus}</strong>
-            </div>
-          </section>
-        ) : null}
-
-        {statusNotice ? <div className="rq-pill rq-pill-good">{statusNotice}</div> : null}
-
-        {/* Johnson (2012) Strictly 3 Structured Resolution Choices */}
-        {summary && !receipt && !isTerminal ? (
-          <div style={{ display: "grid", gap: "0.9rem" }}>
-            <section className="rq-card" style={{ display: "grid", gap: "0.65rem" }}>
-              <strong>1. Pay Overdue Balance Today</strong>
-              <label style={{ display: "flex", gap: "0.6rem", alignItems: "center", fontSize: "0.85rem" }}>
-                <span>Method</span>
-                <select value={method} onChange={(e) => setMethod(e.target.value)}>
-                  <option value="upi_intent">UPI Intent / BHIM</option>
-                  <option value="netbanking">NetBanking</option>
-                  <option value="card">Debit Card</option>
-                </select>
-              </label>
+        ) : (
+          <>
+            <section className="rq-cure-hero">
               <div>
-                <button type="button" disabled={busy} className="rq-btn rq-btn-primary" onClick={() => void handlePayNow()}>
-                  Pay Overdue Now (₹{summary.overdueAmount.toLocaleString("en-IN")})
-                </button>
+                <span className="rq-cure-label">Digital self-cure</span>
+                <h1>{settled ? "Account already settled" : "Remaining balance"}</h1>
+                <strong className="rq-cure-amount">{amount}</strong>
+                <p>{settled ? "No further action is required for " + summary.accountMasked + "." :
+                  "Pay your balance, choose a payment date or ask your branch for support."}</p>
+                {demo && <small>Demo only. No money moves and no requests are sent.</small>}
               </div>
+              {demo ? <AccountCard account={summary.accountMasked} name={summary.borrowerMaskedName} title="Loan account"
+                details={[["Status","Payment due"],["City",summary.city || ""],["Missed EMIs",String(summary.missedEmis)],["Overdue since",summary.overdueSince || ""]]} />
+                : <dl className="rq-breakdown">
+                <div><dt>Loan account</dt><dd>{summary.accountMasked}</dd></div>
+                <div><dt>Borrower</dt><dd>{summary.borrowerMaskedName}</dd></div>
+                <div><dt>Missed instalments</dt><dd>{summary.missedEmis ?? "Unavailable"}</dd></div>
+                <div><dt>Overdue since</dt><dd>{summary.overdueSince || "Unavailable"}</dd></div>
+              </dl>}
             </section>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault()
-                setBusy(true)
-                setError(null)
-                try {
-                  await adapter.submitBorrowerPtp(caseId, token, ptpDate, summary.overdueAmount)
-                  setStatusNotice(`Promise-to-Pay scheduled cleanly for ${ptpDate}.`)
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Failed to schedule Promise-to-Pay")
-                } finally {
-                  setBusy(false)
-                }
-              }}
-              className="rq-card"
-              style={{ display: "grid", gap: "0.65rem" }}
-            >
-              <strong>2. Lock Promise-to-Pay Date</strong>
-              <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.84rem" }}>
-                <span>Promised Payment Date</span>
-                <input type="date" required value={ptpDate} onChange={(e) => setPtpDate(e.target.value)} />
-              </label>
-              <div>
-                <button type="submit" disabled={busy} className="rq-btn">
-                  Lock Promise-to-Pay
-                </button>
+            {!settled && (
+              <div className="rq-cure-options">
+                <section>
+                  <span className="rq-cure-number">01</span>
+                  <h2>Pay now</h2>
+                  <p>Clear the remaining balance of {amount}.</p>
+                  {demo ? (
+                    <button type="button" className="rq-btn rq-btn-primary" onClick={() => {
+                      setAction("pay")
+                      setError(null)
+                      setStatusNotice("Payment preview only. No payment was made.")
+                    }}>Preview payment</button>
+                  ) : (
+                    <>
+                      {summary.checkoutUrl && summary.overdueAmount > 0 ? (
+                        <>
+                          <small>Waiting for payment confirmation. Refresh your balance after checkout.</small>
+                          <a className="rq-btn rq-btn-primary" href={summary.checkoutUrl} target="_blank" rel="noopener noreferrer">
+                            Pay {amount} on Razorpay ↗
+                          </a>
+                        </>
+                      ) : <small>No active checkout link. Contact your branch for a new link.</small>}
+                      <button type="button" disabled={!!pending} className="rq-btn" onClick={() => { setStatusNotice(null); refresh() }}>Refresh balance</button>
+                    </>
+                  )}
+                  {feedback("pay")}
+                </section>
+                <form onSubmit={e => submit(e, "promise")}>
+                  <span className="rq-cure-number">02</span>
+                  <h2>Promise to pay</h2>
+                  <p>Choose when you can pay {amount}. No automatic debit.</p>
+                  <label>Promised payment date
+                    <input type="date" required min={today} value={ptpDate} onChange={e => setPtpDate(e.target.value)} />
+                  </label>
+                  <button type="submit" aria-busy={pending === "promise"} disabled={!!pending} className="rq-btn">
+                    {pending === "promise" ? "Saving…" : "Confirm promise to pay"}
+                  </button>
+                  {feedback("promise")}
+                </form>
+                <form onSubmit={e => submit(e, "support")}>
+                  <span className="rq-cure-number">03</span>
+                  <h2>Request support</h2>
+                  <p>Tell your branch what’s making it difficult to pay.</p>
+                  <label>Hardship reason
+                    <input type="text" required maxLength={300} value={hardshipReason} onChange={e => setHardshipReason(e.target.value)}
+                      placeholder="For example, a salary delay" />
+                  </label>
+                  <button type="submit" aria-busy={pending === "support"} disabled={!!pending} className="rq-btn">
+                    {pending === "support" ? "Sending…" : "Submit hardship request"}
+                  </button>
+                  {feedback("support")}
+                </form>
+                {adapter.submitBorrowerDispute && <form onSubmit={e => submit(e,"dispute")}>
+                  <span className="rq-cure-number">04</span>
+                  <h2>Raise a dispute</h2>
+                  <p>Report an incorrect balance or missing payment. Leave out bank and card details.</p>
+                  <label>Dispute reason
+                    <input required minLength={5} maxLength={500} value={disputeReason} onChange={e=>setDisputeReason(e.target.value)} />
+                  </label>
+                  <button className="rq-btn" disabled={!!pending} aria-busy={pending==="dispute"}>Submit dispute</button>
+                  {feedback("dispute")}
+                </form>}
               </div>
-            </form>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault()
-                if (!hardshipReason.trim()) return
-                setBusy(true)
-                setError(null)
-                try {
-                  await adapter.submitBorrowerHardship(caseId, token, hardshipReason.trim())
-                  setStatusNotice("Hardship support request submitted for branch review.")
-                  setHardshipReason("")
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Failed to submit hardship request")
-                } finally {
-                  setBusy(false)
-                }
-              }}
-              className="rq-card"
-              style={{ display: "grid", gap: "0.65rem" }}
-            >
-              <strong>3. Submit Hardship Support Request</strong>
-              <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.84rem" }}>
-                <span>Hardship Reason</span>
-                <input
-                  type="text"
-                  required
-                  value={hardshipReason}
-                  onChange={(e) => setHardshipReason(e.target.value)}
-                  placeholder="Medical bill, salary delay, or invoice dispute..."
-                />
-              </label>
-              <div>
-                <button type="submit" disabled={busy} className="rq-btn">
-                  Submit Hardship Request
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : null}
-      </div>
+            )}
+          </>
+        )}
+      </main>
     </div>
   )
 }

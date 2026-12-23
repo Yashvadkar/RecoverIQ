@@ -22,7 +22,7 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     await page.goto("http://localhost:5173", { waitUntil: "networkidle" })
 
     const staffLink = page.getByRole("link", { name: /staff (login|portal)/i }).first()
-    await expect(staffLink).toHaveAttribute("href", /http:\/\/localhost:3000\/login/)
+    await expect(staffLink).toHaveAttribute("href", /http:\/\/localhost:3001\/login/)
 
     if (!isMobile) {
       await expect(page.locator('[data-station="hero-entry"][data-active="true"]')).toBeVisible()
@@ -78,10 +78,10 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     expect(errors).toEqual([])
   })
 
-  test("Portal enforces all 4 role views, PII masking for Executive, offline GPS replay, and PayLink checkout", async ({
-    browser,
+  test("Portal enforces all 4 role views, PII masking for Executive, offline GPS replay, and staff navigation", async ({
     page,
   }, testInfo) => {
+    test.skip(process.env.RUN_LOCAL_SUPABASE_TESTS !== "1", "Requires disposable local Supabase")
     // Run heavy stateful multi-role mutation flow once in desktop project cleanly
     test.skip(testInfo.project.name === "mobile", "Multi-role write flow verified in desktop; mobile verifies layout & PayLink below")
 
@@ -133,17 +133,18 @@ test.describe("RecoverIQ Cold Verification — Landing (5173) & Portal (5174)", 
     await expect(page.getByText(/Append-Only Hash Chain/i)).toBeVisible()
     expect(executivePiiRequests).toEqual([])
 
-    // 3. Public Borrower Self-Cure /pay/demo flow (without staff session)
-    const anonCtx = await browser.newContext()
-    const payPage = await anonCtx.newPage()
-    await payPage.goto("http://localhost:5174/pay/demo", { waitUntil: "networkidle" })
-    await expect(payPage.getByText(/XXXX9038/)).toBeVisible()
-    await payPage.getByRole("button", { name: /pay overdue now/i }).click()
-    await expect(payPage.getByText(/Gateway-Confirmed Receipt Seal/i)).toBeVisible()
-    await expect(payPage.getByText(/guard_paid_closed verified/i)).toBeVisible()
-    await anonCtx.close()
-
     expect(errors).toEqual([])
+  })
+
+  test("Borrower demo previews checkout without a payment request", async ({ page }) => {
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (req.url().includes("/functions/v1/paylink")) requests.push(req.url())
+    })
+    await page.goto("http://localhost:5174/pay/demo")
+    await page.getByRole("button", { name: /preview payment/i }).click()
+    await expect(page.getByText(/No payment was made/i)).toBeVisible()
+    expect(requests).toEqual([])
   })
 
   test("Portal renders login & public pay page cleanly on 390x844 mobile viewport", async ({ page }) => {

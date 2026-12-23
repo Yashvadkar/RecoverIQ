@@ -1,0 +1,71 @@
+.riq-wallet {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 410px);
+  margin: 10px auto 14px;
+  container-type: inline-size;
+}
+.riq-wallet::before {
+  content: "";
+  position: absolute;
+  inset: 0 2%;
+  transform: rotate(4deg) translateY(3%);
+  border-radius: 5cqw;
+  background: linear-gradient(120deg, #b09243, #e8d594 44%, #a48945);
+  box-shadow: 0 22px 40px -18px #0d323952;
+  z-index: -1;
+}
+.riq-wallet-target {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  perspective: 1100px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 5cqw;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  color: #fff;
+}
+.riq-wallet-target:focus-visible { outline: 3px solid #886d27; outline-offset: 6px; }
+.riq-wallet-tilt,.riq-wallet-spin {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+.riq-wallet-target[aria-pressed=true] .riq-wallet-spin { transform: rotateY(180deg); }
+.riq-wallet-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid #ffffff36;
+  background: radial-gradient(ellipse at var(--light, 90%) 0%, #36736b, transparent 65%), linear-gradient(125deg,#0e393f,#09262e);
+  box-shadow: inset 0 1px #ffffff24, 0 3px 0 #082328;
+  backface-visibility: hidden;
+  border-radius: 5cqw;
+  padding: 6cqw;
+  overflow: hidden;
+  font-size: clamp(11px, 3.55cqw, 15px);
+  line-height: 1.3;
+}
+.riq-wallet-waves { position: absolute; inset: 0; width: 100%; height: 100%; color: #edd587; opacity: .48; mask-image: linear-gradient(90deg,transparent 10%,black 96%); }
+.riq-wallet-row { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.riq-wallet-row b { font-size: 5cqw; font-weight: 600; letter-spacing: -.04em; }
+.riq-wallet-row > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.riq-wallet-row > :last-child,.riq-wallet-return { color: #fae6a8; text-align: right; max-width: 55%; overflow-wrap: anywhere; }
+.riq-wallet-account { position: relative; font: 500 6.2cqw/1.25 ui-monospace, monospace; letter-spacing: .12em; text-shadow: 0 2px 5px #103339; overflow-wrap: anywhere; }
+.riq-wallet-back { transform: rotateY(180deg); }
+.riq-wallet-back .riq-wallet-row { border-bottom: 1px solid #ffffff26; padding-bottom: 2.4cqw; }
+.riq-wallet-return { align-self: flex-end; }
+@media(prefers-reduced-motion:no-preference) {
+  .riq-wallet-tilt { transform: rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)); transition: transform .32s ease-out; }
+  .riq-wallet-spin { transition: transform .64s cubic-bezier(.22,.73,.22,1); }
+  .riq-wallet { animation: riq-card-in .63s ease-out; }
+  @keyframes riq-card-in { from { transform: perspective(900px) rotateY(-17deg) rotateX(9deg) translateZ(-70px); opacity: .35; } }
+}

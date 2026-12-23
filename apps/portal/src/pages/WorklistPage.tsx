@@ -81,8 +81,14 @@ export function WorklistPage({
     .slice(0, 3)
 
   const openCase = async (caseId: string) => {
-    const detail = await casesAdapter.getCaseDetail(caseId, staff.role)
-    setSelectedDetail(detail)
+    try {
+      const detail = await casesAdapter.getCaseDetail(caseId, staff.role)
+      setSelectedDetail(detail)
+      setErrorMessage(null)
+    } catch (err) {
+      setSelectedDetail(null)
+      setErrorMessage(err instanceof Error ? err.message : "Unable to load case details")
+    }
   }
 
   const handleSyncOffline = async () => {
@@ -134,7 +140,7 @@ export function WorklistPage({
               </div>
               <div style={{ fontSize: "0.85rem" }}>{c.maskedName} · {c.city} ({c.pincode})</div>
               <div className="rq-tabular" style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                ₹{c.overdueAmount.toLocaleString("en-IN")} · {c.dpd} DPD
+                ₹{(c.amountRemaining ?? c.overdueAmount).toLocaleString("en-IN")} · {c.dpd} DPD
               </div>
               <button type="button" className="rq-btn rq-btn-primary" onClick={() => void openCase(c.id)}>
                 Inspect Case
@@ -144,46 +150,44 @@ export function WorklistPage({
         </div>
       </section>
 
-      {/* Semantic Filter Search (`modern-web-guidance`) */}
-      <search>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void loadQueue()
-          }}
-          className="rq-card"
-          style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "end" }}
-        >
-          <label style={{ display: "grid", gap: "0.25rem", flex: "1 1 220px", fontSize: "0.82rem" }}>
-            <span>Search account, city, or pin code</span>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="e.g. 411005, XXXX9012, Pune"
-            />
-          </label>
-          <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.82rem" }}>
-            <span>DPD Bucket</span>
-            <select value={dpdBucket} onChange={(e) => setDpdBucket(e.target.value)}>
-              <option value="all">All Buckets</option>
-              <option value="0-30">0-30</option>
-              <option value="31-60">31-60</option>
-              <option value="61-90">61-90</option>
-              <option value="90+">90+</option>
-            </select>
-          </label>
-          <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.82rem" }}>
-            <span>Channel</span>
-            <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value as CaseChannel | "all")}>
-              <option value="all">All Channels</option>
-              <option value="field">Field</option>
-              <option value="digital">Digital</option>
-            </select>
-          </label>
-          <button type="submit" className="rq-btn">Apply Filters</button>
-        </form>
-      </search>
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void loadQueue()
+        }}
+        className="rq-card"
+        style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "end" }}
+      >
+        <label style={{ display: "grid", gap: "0.25rem", flex: "1 1 220px", fontSize: "0.82rem" }}>
+          <span>Search account, city, or pin code</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="e.g. 411005, XXXX9012, Pune"
+          />
+        </label>
+        <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.82rem" }}>
+          <span>DPD Bucket</span>
+          <select value={dpdBucket} onChange={(e) => setDpdBucket(e.target.value)}>
+            <option value="all">All Buckets</option>
+            <option value="0-30">0-30</option>
+            <option value="31-60">31-60</option>
+            <option value="61-90">61-90</option>
+            <option value="90+">90+</option>
+          </select>
+        </label>
+        <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.82rem" }}>
+          <span>Channel</span>
+          <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value as CaseChannel | "all")}>
+            <option value="all">All Channels</option>
+            <option value="field">Field</option>
+            <option value="digital">Digital</option>
+          </select>
+        </label>
+        <button type="submit" className="rq-btn">Apply Filters</button>
+      </form>
 
       {/* Responsive Semantic Table */}
       <div className="rq-table-region" role="region" aria-label="Assigned Cases Table" tabIndex={0}>
@@ -195,7 +199,7 @@ export function WorklistPage({
               <th>Location</th>
               <th>DPD</th>
               <th>Risk Score</th>
-              <th>Overdue</th>
+              <th>Remaining</th>
               <th>Channel / Status</th>
               <th>Action</th>
             </tr>
@@ -208,7 +212,7 @@ export function WorklistPage({
                 <td data-label="Location" className="rq-tabular">{c.city} · {c.pincode}</td>
                 <td data-label="DPD" className="rq-tabular">{c.dpd}d ({c.dpdBucket})</td>
                 <td data-label="Risk Score" className="rq-tabular">{c.riskScore ?? "Pending"}</td>
-                <td data-label="Overdue" className="rq-tabular">₹{c.overdueAmount.toLocaleString("en-IN")}</td>
+                <td data-label="Remaining" className="rq-tabular">₹{(c.amountRemaining ?? c.overdueAmount).toLocaleString("en-IN")}</td>
                 <td data-label="Status">{c.channel} · {c.status}</td>
                 <td data-label="Action">
                   <button type="button" className="rq-btn" onClick={() => void openCase(c.id)}>

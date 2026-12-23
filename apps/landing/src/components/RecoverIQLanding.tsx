@@ -1,27 +1,12 @@
 "use client"
 
-// Teal Treasury Landing — a complete treasury / cash-management landing page in
-// one file, on cream paper with a deep-teal ink and an olive-gold accent.
-//
-// The hero holds a working product: a dashboard that tilts flat as you scroll,
-// where you can move money between accounts (balances, the cash-breakdown bar
-// and the floating "Internal transfer" card all follow), read the activity
-// ledger and morph the balance chart between ranges. Below it: a statement that
-// inks in word by word, stats that count up, a sticky feature stage that morphs
-// between three live scenes (account setup, a phone with a credit-line request,
-// unified reporting), an FDIC coverage calculator over 500 partner banks, a
-// dark pricing block with a cost comparison, questions, a pointer-lit call to
-// action whose button morphs into an email field, an operating-account card
-// with a dial that turns with the page, resources and a footer.
-//
-// Motion is GSAP + ScrollTrigger, scoped to this root and reverted on unmount.
-// Everything is drawn here: the dashboard, the phone, the dial, the resource
-// covers and the marks are SVG and CSS; the type is the system stack; nothing
-// loads at runtime.
+import "./RecoverIQLanding.css"
 import * as React from "react"
+import { useLandingMedia } from "./useLandingMedia"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { EscalationMeterSection } from "./EscalationMeterSection"
+import { RecoveryJourney } from "./RecoveryJourney"
+import { computeSimulatedRisk, EscalationMeterSection } from "./EscalationMeterSection"
 import { HalftoneSentimentCard } from "./HalftoneSentimentCard"
 import { AuditLatticePreview } from "./AuditLatticePreview"
 import { WaypointRail } from "./WaypointRail"
@@ -511,7 +496,7 @@ function sparkPath(values: number[], w: number, h: number, pad = 4) {
   const span = hi - lo || 1
   const pts = values.map((v, i) => [(i / (values.length - 1)) * w, pad + (1 - (v - lo) / span) * (h - pad * 2)])
   const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("")
-  return { line, area: line + "L" + w + " " + h + "L0 " + h + "Z" }
+  return { endY: pts[pts.length - 1][1], line, area: line + "L" + w + " " + h + "L0 " + h + "Z" }
 }
 
 /**
@@ -581,34 +566,6 @@ function resolvePalette(p?: TtlPaletteName | TtlPaletteInput): TtlPalette {
 /* ------------------------------------------------------------------ hooks */
 
 const useIso = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect
-
-function useReduced() {
-  const [reduced, setReduced] = React.useState(() =>
-    typeof window !== "undefined" ? Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) : false,
-  )
-  React.useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
-    const on = () => setReduced(mq.matches)
-    on()
-    mq.addEventListener("change", on)
-    return () => mq.removeEventListener("change", on)
-  }, [])
-  return reduced
-}
-
-function useWide() {
-  const [wide, setWide] = React.useState(() =>
-    typeof window !== "undefined" ? Boolean(window.matchMedia?.("(min-width: 900px)").matches) : false,
-  )
-  React.useEffect(() => {
-    const mq = window.matchMedia("(min-width: 900px)")
-    const on = () => setWide(mq.matches)
-    on()
-    mq.addEventListener("change", on)
-    return () => mq.removeEventListener("change", on)
-  }, [])
-  return wide
-}
 
 /** Eases every number in `target` toward its new value; lands at once under reduced motion. */
 function useTween(target: number[], reduced: boolean, ms = 760) {
@@ -759,6 +716,13 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
     go(href)(e)
   }
   const products = nav.products ?? []
+  const movePill = (event: React.SyntheticEvent<HTMLElement>) => {
+    const link = (event.target as Element).closest<HTMLElement>(".ttl-nav-link")
+    if (!link) return
+    const bar = event.currentTarget
+    bar.style.setProperty("--pill-x", link.getBoundingClientRect().left - bar.getBoundingClientRect().left + "px")
+    bar.style.setProperty("--pill-w", link.offsetWidth + "px")
+  }
   return (
     <header className="ttl-nav" data-scrolled={scrolled || undefined}>
       <div className="ttl-nav-in" ref={boxRef}>
@@ -766,7 +730,8 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
           {logo ?? <VaultMark />}
           <span>{brand}</span>
         </a>
-        <nav className="ttl-nav-links" aria-label="Primary">
+        <nav className="ttl-nav-links" aria-label="Primary" onPointerOver={movePill} onFocus={movePill}>
+          <span className="ttl-nav-pill" aria-hidden="true" />
           {products.length ? (
             <div
               className="ttl-prod"
@@ -818,7 +783,7 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
           </button>
         </div>
         <div className="ttl-sheet" data-open={sheet || undefined}>
-          {[...products.map((p) => ({ label: p.label, href: p.href })), ...(nav.links ?? []), ...(nav.login ? [nav.login] : [])].map((l) => (
+          {[...products.map((p) => ({ label: p.label, href: p.href })), ...(nav.links ?? []), ...(nav.login ? [nav.login] : []), ...(nav.cta ? [nav.cta] : [])].map((l) => (
             <a key={l.label} href={l.href ?? "#"} onClick={close(l.href)} tabIndex={sheet ? 0 : -1}>
               {l.label}
               <Icon d={I.arrow} size={15} />
@@ -832,6 +797,13 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
 })
 
 /* ------------------------------------------------------------------ dashboard */
+
+const PREVIEW_CASES = [
+  { id: "9012", city: "Pune", amount: 55500, track: "Field", next: "Review visit note", due: "Today" },
+  { id: "9038", city: "Pune", amount: 9200, track: "Digital", next: "Check payment status", due: "Today" },
+  { id: "9401", city: "Bengaluru", amount: 63000, track: "Field", next: "Schedule visit", due: "Tomorrow" },
+  { id: "9419", city: "Bengaluru", amount: 15000, track: "Digital", next: "Review reminder", due: "Tomorrow" },
+]
 
 type View = "overview" | "cases" | "followups" | "move" | "activity"
 type Step = "edit" | "review" | "sending" | "done" | "error"
@@ -854,7 +826,29 @@ function Dashboard(props: {
   onConfirm: (t: TtlTransfer) => Promise<boolean>
 }) {
   const { accounts, activity, colors, reduced } = props
+  const tourDialog = React.useRef<HTMLDialogElement>(null)
+  const [tourStep,setTourStep] = React.useState(0)
+  const tour = [
+    ["Risk scoring","91 / 100","96 days overdue and four missed instalments put the sample account above the field threshold of 60. Try changing that threshold in the simulator."],
+    ["Case assignment","Pune / Zone 4","High-risk cases go to a local agent by PIN code. Lower-risk borrowers can use a payment link. Open Cases to inspect the queue."],
+    ["Collection trends","1M / 3M / 1Y","Choose a period above the graph to compare recovery trends. The percentage below the portfolio total follows the same period."],
+    ["Borrower payments","Gateway receipt","A payment link starts the process. A confirmed gateway event updates the recovered amount and creates a receipt."],
+    ["Audit verification","Case history","Open Audit trail to follow the event sequence. The audit chain links records so staff can check for changes."],
+  ]
+  function openTour(index:number) {
+    setTourStep(index)
+    tourDialog.current?.showModal()
+  }
+  function hotspot(index:number) {
+    return <button type="button" className="riq-spot" aria-label={"Explain " + tour[index][0]}
+      title={tour[index][0]} onClick={()=>openTour(index)}>{index+1}</button>
+  }
   const [view, setView] = React.useState("overview" as View)
+  const [caseFilter, setCaseFilter] = React.useState("All")
+  const openView = (next: View) => {
+    setCaseFilter("All")
+    setView(next)
+  }
   const [range, setRange] = React.useState(0)
   const [focus, setFocus] = React.useState("" as string)
   const [from, setFrom] = React.useState(accounts[1]?.id ?? accounts[0]?.id ?? "")
@@ -866,6 +860,7 @@ function Dashboard(props: {
   const [filter, setFilter] = React.useState("all" as "all" | "in" | "out")
   const [tip, setTip] = React.useState(-1)
 
+  const targets = resolvePortalTargets({ portalUrl: props.portalUrl })
   const total = accounts.reduce((a, b) => a + b.balance, 0)
   const eased = useTween([total, ...accounts.map((a) => a.balance)], reduced, 900)
   const shares = percentages(accounts.map((a) => a.balance))
@@ -921,6 +916,22 @@ function Dashboard(props: {
 
   return (
     <div className="ttl-dash">
+      <dialog ref={tourDialog} className="riq-tour" aria-label="Guided console tour">
+        <header>CONSOLE TOUR / 0{tourStep+1} OF 05
+          <button type="button" onClick={()=>tourDialog.current?.close()}>Close</button>
+        </header>
+        <div role="status" key={tourStep}>
+          <h2>{tour[tourStep][0]}</h2>
+          <strong>{tour[tourStep][1]}</strong>
+          <p>{tour[tourStep][2]}</p>
+        </div>
+        <footer>
+          <button type="button" disabled={!tourStep} onClick={()=>setTourStep(tourStep-1)}>Back</button>
+          <button type="button" onClick={()=>tourStep===tour.length-1?tourDialog.current?.close():setTourStep(tourStep+1)}>
+            {tourStep===tour.length-1?"Finish tour":"Next step"}
+          </button>
+        </footer>
+      </dialog>
       <aside className="ttl-side">
         <div className="ttl-side-brand">
           <VaultMark size={18} />
@@ -928,7 +939,7 @@ function Dashboard(props: {
         </div>
         <div className="ttl-side-label">Recovery</div>
         {navItems.map((n) => (
-          <button key={n.id} type="button" className="ttl-side-item" data-on={view === n.id || undefined} onClick={() => (n.id === "move" ? startMove() : setView(n.id))}>
+          <button key={n.id} type="button" className="ttl-side-item" data-on={view === n.id || undefined} onClick={() => (n.id === "move" ? startMove() : openView(n.id))}>
             <Icon d={n.d} size={14} />
             {n.label}
           </button>
@@ -950,7 +961,7 @@ function Dashboard(props: {
             <small>{formatCompact(eased[i + 1] ?? a.balance)}</small>
           </button>
         ))}
-        <button type="button" className="ttl-side-foot" onClick={() => setView("cases")}>
+        <button type="button" className="ttl-side-foot" onClick={() => openView("cases")}>
           <Icon d={I.doc} size={14} /> Case Worklist
         </button>
       </aside>
@@ -967,35 +978,58 @@ function Dashboard(props: {
 
         <div className="ttl-tabs-sm" role="tablist" aria-label="Dashboard views">
           {navItems.map((n) => (
-            <button key={n.id} type="button" role="tab" aria-selected={view === n.id} onClick={() => (n.id === "move" ? startMove() : setView(n.id))}>
+            <button key={n.id} type="button" role="tab" aria-selected={view === n.id} onClick={() => (n.id === "move" ? startMove() : openView(n.id))}>
               {n.label}
             </button>
           ))}
         </div>
 
         <div className="ttl-view" key={view}>
-          {view === "cases" ? (
-            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Simulated Recovery Cases</h3><p className="ttl-k">Switch to Operations Portal for live Supabase RLS worklists.</p></div><a className="ttl-btn ttl-btn-dark" href={resolvePortalTargets({ portalUrl: props.portalUrl }).loginUrl}>Open Staff Portal</a></div>
-          ) : view === "followups" ? (
-            <div className="ttl-ov-head"><div><h3 className="ttl-h3">Compliance & Follow-ups</h3><p className="ttl-k">Contact allowed 08:00-19:00 IST · 3/day cap & SMS/Email nudges active.</p></div><a className="ttl-btn ttl-btn-dark" href={resolvePortalTargets({ portalUrl: props.portalUrl }).isExternalNextApp ? resolvePortalTargets({ portalUrl: props.portalUrl }).agentUrl : resolvePortalTargets({ portalUrl: props.portalUrl }).payDemoHref}>{resolvePortalTargets({ portalUrl: props.portalUrl }).isExternalNextApp ? "Open Agent Portal" : "Open Borrower Pay Demo"}</a></div>
+          {view === "cases" || view === "followups" ? (
+            <div className="ttl-sample-list">
+              <div className="ttl-recent-head">
+                <h3 className="ttl-h3">{view === "cases" ? "Case worklist" : "Upcoming follow-ups"}</h3>
+                <a className="ttl-link" href={targets.agentUrl}>Open agent portal ↗</a>
+              </div>
+              <div className="ttl-sim-presets">
+                {(view === "cases" ? ["All", "Digital", "Field"] : ["All", "Today", "Tomorrow"]).map(option => (
+                  <button type="button" key={option} aria-pressed={caseFilter === option}
+                    onClick={() => setCaseFilter(option)}>{option}</button>
+                ))}
+              </div>
+              {PREVIEW_CASES.filter(row => caseFilter === "All" || row.track === caseFilter || row.due === caseFilter).map(row => (
+                <div className="ttl-sample-row" key={row.id}>
+                  <div><b>•••• {row.id}</b><small>{row.city}</small></div>
+                  <div>{row.next}<small>{row.track} recovery</small></div>
+                  <b>{view === "cases" ? formatMoney(row.amount) : row.due}</b>
+                </div>
+              ))}
+              <div className="ttl-recent-head">
+                <small>Sample cases · Contact window 08:00–19:00 IST</small>
+                <a className="ttl-link" href={targets.loginUrl}>Staff login ↗</a>
+              </div>
+            </div>
           ) : view === "overview" ? (
             <>
               <div className="ttl-ov-head">
                 <div>
-                  <h3 className="ttl-h3">Overview</h3>
-                  <div className="ttl-k">Total overdue exposure</div>
+                  <div className="riq-overview"><h3 className="ttl-h3">Overview</h3><button type="button" onClick={()=>openTour(0)}>Take a guided tour</button></div>
+                  <div className="ttl-k">Portfolio value {hotspot(0)}</div>
                   <div className="ttl-total">{formatMoney(eased[0])}</div>
                   <div className="ttl-delta">
                     <span>{RANGES[range].delta}</span> recovery rate {RANGES[range].label === "1Y" ? "past year" : RANGES[range].label === "3M" ? "past quarter" : "past month"}
                   </div>
                 </div>
                 <div className="ttl-spark">
-                  <div className="ttl-seg" role="tablist" aria-label="Range">
+                  <div className="ttl-spark-header">
+                    <span>Recovery trend {hotspot(2)}</span>
+                    <div className="ttl-seg" role="tablist" aria-label="Range">
                     {RANGES.map((r, i) => (
                       <button key={r.label} type="button" role="tab" aria-selected={range === i} onClick={() => setRange(i)}>
                         {r.label}
                       </button>
                     ))}
+                  </div>
                   </div>
                   <svg className="ttl-svg ttl-spark-svg" viewBox="0 0 300 84" width="300" height="84" preserveAspectRatio="none" aria-hidden="true">
                     <defs>
@@ -1004,8 +1038,10 @@ function Dashboard(props: {
                         <stop offset="1" stopColor="var(--ttl-gold)" stopOpacity="0" />
                       </linearGradient>
                     </defs>
+                    <path stroke="var(--ttl-rule)" strokeDasharray="3 4" d="M0 12H300M0 42H300M0 72H300" />
                     <path d={path.area} fill={"url(#" + gid + "a)"} />
-                    <path d={path.line} fill="none" stroke="var(--ttl-gold)" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+                    <path d={path.line} fill="none" stroke="var(--ttl-gold)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                    <circle cx="300" cy={path.endY} r="4" fill="var(--ttl-gold)" stroke="white" strokeWidth="1.5" />
                   </svg>
                 </div>
               </div>
@@ -1013,7 +1049,7 @@ function Dashboard(props: {
                 {accounts.map((a, i) => (
                   <button key={a.id} type="button" className="ttl-acc" data-on={focus === a.id || undefined} data-dim={(focus && focus !== a.id) || undefined} onClick={() => startMove(a.id)}>
                     <span className="ttl-acc-top">
-                      <i style={{ background: colors[i % colors.length] }} />
+                      <span className="ttl-share" style={{ "--track": colors[i % colors.length], "--share": shares[i]+"%" } as React.CSSProperties}>{shares[i]}%</span>
                       {a.name}
                       <Icon d={I.arrow} size={13} className="ttl-acc-go" />
                     </span>
@@ -1024,12 +1060,12 @@ function Dashboard(props: {
               </div>
               <div className="ttl-recent">
                 <div className="ttl-recent-head">
-                  <b>Recent case events</b>
+                  <b>Recent case events {hotspot(3)}</b>
                   <span className="ttl-recent-links">
-                    <button type="button" className="ttl-link" onClick={() => setView("cases")}>
+                    <button type="button" className="ttl-link" onClick={() => openView("cases")}>
                       Inspect cases →
                     </button>
-                    <button type="button" className="ttl-link" onClick={() => setView("activity")}>
+                    {hotspot(4)}<button type="button" className="ttl-link" onClick={() => setView("activity")}>
                       Audit trail
                     </button>
                   </span>
@@ -1046,7 +1082,7 @@ function Dashboard(props: {
               </div>
               <div className="ttl-break">
                 <div className="ttl-break-head">
-                  <b>Channel allocation</b>
+                  <b>Channel allocation {hotspot(1)}</b>
                   <span>Exposure across recovery tracks</span>
                 </div>
                 <div className="ttl-bar" onMouseLeave={() => setTip(-1)}>
@@ -1178,7 +1214,7 @@ function Dashboard(props: {
                       <button type="button" className="ttl-btn ttl-btn-ghost" onClick={() => setStep("edit")} disabled={step === "sending"}>
                         Edit
                       </button>
-                      <button type="button" className="ttl-btn ttl-btn-dark" onClick={confirm} disabled={step === "sending"} data-busy={step === "sending" || undefined}>
+                      <button type="button" className="ttl-btn ttl-btn-dark" onClick={confirm} disabled={step === "sending"} aria-busy={step === "sending"} data-busy={step === "sending" || undefined}>
                         {step === "sending" ? "Syncing…" : "Confirm reallocation"}
                       </button>
                     </div>
@@ -1254,69 +1290,48 @@ function FlowCard({ title, amount, note, from, to, flash }: { title: string; amo
 
 /* ------------------------------------------------------------------ feature scenes */
 
-const SETUP_ITEMS = [
-  "Deduplicate & load 204 overdue accounts",
-  "Compute explainable risk scores (0-100)",
-  "Route high-risk to pin-code agents",
-  "Send capped SMS & email self-cure links",
+const SAMPLE_CASES = [
+  { id: "01", days: 24, missed: 1 },
+  { id: "02", days: 60, missed: 2 },
+  { id: "03", days: 96, missed: 4 },
 ]
 
-function SceneSetup({ active, reduced }: { active: boolean; reduced: boolean }) {
-  const [done, setDone] = React.useState(reduced ? SETUP_ITEMS.length : 0)
-  const [run, setRun] = React.useState(0)
-  const [off, setOff] = React.useState([] as number[])
-  React.useEffect(() => {
-    if (!active) return
-    if (reduced) {
-      setDone(SETUP_ITEMS.length)
-      return
-    }
-    setDone(0)
-    setOff([])
-    const ts = SETUP_ITEMS.map((_, i) => setTimeout(() => setDone(i + 1), 520 + i * 560))
-    return () => ts.forEach(clearTimeout)
-  }, [active, run, reduced])
-  const ready = SETUP_ITEMS.filter((_, i) => i < done && !off.includes(i)).length
+function SceneSetup() {
+  const [selected, setSelected] = React.useState(2)
+  const item = SAMPLE_CASES[selected]
+  const { risk, band, channel } = computeSimulatedRisk(item.days, item.missed)
+  const field = channel === "field"
   return (
     <div className="ttl-scene ttl-scene-setup">
-      <div className="ttl-setup-card">
-        <div className="ttl-setup-head">
-          <span>
-            <b>Case intake</b>
-            <small>Batch #Q5-204 · {BACKEND_CONTRACT_SPEC.demoDataset.totalCases} demo cases</small>
-          </span>
-          <button type="button" className="ttl-btn ttl-btn-dark ttl-btn-sm" onClick={() => setRun((r) => r + 1)}>
-            Score batch <Icon d={I.plus} size={14} />
-          </button>
+      <div className="ttl-decision">
+        <div className="ttl-decision-head">
+          <b>Routing preview</b><small>Sample cases</small>
         </div>
-        <ul className="ttl-setup-list">
-          {SETUP_ITEMS.map((t, i) => {
-            const on = i < done && !off.includes(i)
-            return (
-              <li key={t}>
-                <button type="button" data-on={on || undefined} data-last={i === SETUP_ITEMS.length - 1 || undefined} onClick={() => (i < done ? setOff((o) => (o.includes(i) ? o.filter((x) => x !== i) : [...o, i])) : setDone(i + 1))}>
-                  <span className="ttl-setup-ic">{i === 0 ? <Icon d={I.vault} size={15} /> : i === 1 ? <Icon d={I.shield} size={15} /> : i === 2 ? <Icon d={I.network} size={15} /> : <Icon d={I.swap} size={15} />}</span>
-                  {t}
-                  <span className="ttl-tick">
-                    <Icon d={I.check} size={13} stroke={2.4} />
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-        <div className="ttl-setup-foot">
-          <span>
-            {ready} of {SETUP_ITEMS.length} stages
-          </span>
-          <span className="ttl-meter">
-            <i style={{ width: (ready / SETUP_ITEMS.length) * 100 + "%" }} />
-          </span>
-          <span>{ready === SETUP_ITEMS.length ? "0.8s" : "…"}</span>
+        <div className="ttl-case-tabs" role="group" aria-label="Select a sample case">
+          {SAMPLE_CASES.map(({ id }, index) => (
+            <button key={id} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
+              Case {id}
+            </button>
+          ))}
         </div>
-        <svg className="ttl-svg ttl-cursor" data-at={done >= SETUP_ITEMS.length - 1 ? "last" : undefined} data-click={done >= SETUP_ITEMS.length || undefined} width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 3l14 7.5-6.2 1.6L10 18.5z" fill="var(--ttl-ink)" stroke="var(--ttl-paper)" strokeWidth="1.4" strokeLinejoin="round" />
-        </svg>
+        <div aria-live="polite" aria-atomic="true">
+          <div className="ttl-factors">
+            <span><b>{item.days}</b> days past due</span>
+            <span><b>{item.missed}</b> missed {item.missed === 1 ? "EMI" : "EMIs"}</span>
+          </div>
+          <div className="ttl-decision-head">
+            <span><strong>{risk}</strong> / 100</span>
+            <b>{band[0].toUpperCase() + band.slice(1)} risk</b>
+          </div>
+          <div className="ttl-risk-track" aria-hidden="true"><i style={{ width: risk + "%" }} /></div>
+          <div className="ttl-threshold-note">Field threshold · 60</div>
+          <div className="ttl-route-choice" key={item.id}>
+            <Icon d={field ? I.network : I.swap} size={24} />
+            <span><b>{field ? "Field recovery" : "Digital self-cure"}</b>
+              <small>{field ? "Assign an agent by PIN code" : "Send a payment link by SMS or email"}</small>
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -1325,22 +1340,36 @@ function SceneSetup({ active, reduced }: { active: boolean; reduced: boolean }) 
 function ScenePhone({ active, operating }: { active: boolean; operating: number }) {
   const [sheet, setSheet] = React.useState(false)
   const [days, setDays] = React.useState(5)
-  const [state, setState] = React.useState("idle" as "idle" | "sending" | "sent")
+  const [saved, setSaved] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const slider = React.useRef<HTMLInputElement>(null)
+  const done = React.useRef<HTMLButtonElement>(null)
+  const close = () => {
+    setSheet(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
   React.useEffect(() => {
-    if (!active) setSheet(false)
-  }, [active])
-  const send = () => {
-    setState("sending")
-    setTimeout(() => setState("sent"), 900)
+    if (sheet) (saved ? done : slider).current?.focus({ preventScroll: true })
+  }, [sheet, saved])
+  const tilt = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (sheet || (event.pointerType === "mouse" && !active)) return
+    const scene = event.currentTarget
+    const rect = scene.getBoundingClientRect()
+    scene.style.setProperty("--phone-y", ((event.clientX - rect.left) / rect.width - .5) * 24 + "deg")
+    scene.style.setProperty("--phone-x", (.5 - (event.clientY - rect.top) / rect.height) * 16 + "deg")
   }
   return (
-    <div className="ttl-scene ttl-scene-phone">
+    <div className="ttl-scene ttl-scene-phone" data-editing={sheet || undefined}
+      onPointerMove={tilt} onPointerLeave={e => {
+        e.currentTarget.style.removeProperty("--phone-y")
+        e.currentTarget.style.removeProperty("--phone-x")
+      }} onKeyDown={e => { if (sheet && e.key === "Escape") close() }}>
       <span className="ttl-bokeh" aria-hidden="true" />
       <div className="ttl-chipfloat ttl-chipfloat-a" aria-hidden="true">
-        <Icon d={I.check} size={12} stroke={2.4} /> GPS check-in · 19.07°N
+        <Icon d={I.check} size={12} stroke={2.4} /> GPS check-in
       </div>
       <div className="ttl-chipfloat ttl-chipfloat-b" aria-hidden="true">
-        Voice note · Marathi → Text
+        Voice note · MR
       </div>
       <div className="ttl-phone">
         <div className="ttl-phone-screen">
@@ -1350,37 +1379,44 @@ function ScenePhone({ active, operating }: { active: boolean; operating: number 
           </div>
           <div className="ttl-phone-k">Field worklist · Zone 4</div>
           <div className="ttl-phone-bal">{formatCompact(operating)}</div>
-          <svg className="ttl-svg ttl-phone-chart" viewBox="0 0 180 48" width="180" height="48" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 40 C20 36 28 30 44 31 S70 18 88 22 118 8 136 12 164 4 180 6" fill="none" stroke="var(--ttl-gold)" strokeWidth="1.8" />
+          <svg className="ttl-route-map" viewBox="0 0 180 98" aria-hidden="true">
+            <rect width="180" height="98" fill="#21494b"/>
+            <path d="M-8 26L66 18L81 57L185 33M24 -6L50 104M39 -6L70 104M102 0L125 98M146 -10L178 100M76 4L185 1M0 50L41 45M0 92L180 56M8 0L16 89M82 98L92 54M10 68L69 54" stroke="#406365" fill="none" strokeWidth="3"/>
+            <path d="M-10 77L50 65L83 75L189 50M51 64L32 -5M108 68L90 -6" stroke="#668080" strokeWidth="6" fill="none"/>
+            <path d="M24 70L50 65L83 75L108 69L103 52L144 43L139 25" stroke="#ead487" fill="none" strokeWidth="3" strokeLinejoin="round"/>
+            <circle cx="24" cy="70" r="5" fill="white"/>
+            <circle cx="139" cy="25" r="15" fill="#90efbd" opacity=".22"/>
+            <circle cx="139" cy="25" r="6" fill="#90efbd" stroke="white" strokeWidth="2"/>
           </svg>
           <div className="ttl-phone-card">
             <span>Broken promises</span>
             <b>34 flagged</b>
           </div>
-          <button type="button" className="ttl-phone-btn" onClick={() => setSheet(true)}>
-            {state === "sent" ? "Note saved ✓" : "Log borrower statement"}
+          <small className="ttl-phone-preview">Visit preview · Sample GPS</small>
+          <button ref={trigger} type="button" className="ttl-phone-btn" aria-expanded={sheet} disabled={sheet}
+            onClick={() => { setSaved(false); setSheet(true) }}>
+            Log borrower statement
           </button>
-          <div className="ttl-phone-sheet" data-open={sheet || undefined}>
+          <div className="ttl-phone-sheet" data-open={sheet || undefined} inert={!sheet}>
             <div className="ttl-phone-grip" />
-            {state === "sent" ? (
+            {saved ? (
               <div className="ttl-phone-sent">
                 <span className="ttl-done-ic">
                   <Icon d={I.check} size={16} stroke={2.4} />
                 </span>
-                <b>PTP in {days} days logged</b>
-                <small>Queued offline-safe · sync_agent_batch</small>
-                <button type="button" onClick={() => setSheet(false)}>
+                <b>Promise in {days} {days === 1 ? "day" : "days"}</b>
+                <small>Demo complete · No data sent</small>
+                <button type="button" ref={done} onClick={close}>
                   Done
                 </button>
               </div>
             ) : (
               <>
-                <b>Borrower voice note</b>
-                <div className="ttl-phone-amt">PTP · {days} days</div>
-                <input type="range" min={1} max={14} value={days} onChange={(e) => setDays(+e.target.value)} aria-label="Promise to pay in days" className="ttl-range" style={{ "--ttl-fill": ((days - 1) / 13) * 100 + "%" } as React.CSSProperties} tabIndex={sheet ? 0 : -1} />
-                <button type="button" onClick={send} disabled={state === "sending"} tabIndex={sheet ? 0 : -1}>
-                  {state === "sending" ? "Syncing…" : "Save with GPS stamp"}
-                </button>
+                <b>Promise to pay</b>
+                <div className="ttl-phone-amt">In {days} {days === 1 ? "day" : "days"}</div>
+                <input ref={slider} type="range" min={1} max={14} value={days} onChange={(e) => setDays(+e.target.value)} aria-label="Promise to pay in days" className="ttl-range" style={{ "--ttl-fill": ((days - 1) / 13) * 100 + "%" } as React.CSSProperties} tabIndex={sheet ? 0 : -1} />
+                <button type="button" onClick={() => setSaved(true)}>Preview GPS stamp</button>
+                <button type="button" className="ttl-phone-cancel" onClick={close}>Cancel</button>
               </>
             )}
           </div>
@@ -1397,7 +1433,39 @@ const STATES = [
 ]
 
 function SceneReport({ active, accounts, colors, reduced }: { active: boolean; accounts: TtlAccount[]; colors: string[]; reduced: boolean }) {
-  const [by, setBy] = React.useState("accounts" as "accounts" | "funds")
+  const [front, setFront] = React.useState<"accounts" | "funds">("accounts")
+  const [swapped, setSwapped] = React.useState(false)
+  const deck = React.useRef<HTMLDivElement>(null)
+  useIso(() => {
+    if (swapped) deck.current?.querySelector<HTMLButtonElement>('[data-front] [aria-selected="true"]')?.focus({ preventScroll: true })
+  }, [front, swapped])
+  const select = (next: typeof front) => {
+    if (front === next) return
+    setSwapped(true)
+    setFront(next)
+  }
+  return (
+    <div className="ttl-scene ttl-scene-report">
+      <div className="ttl-deck" ref={deck} data-swapped={swapped || undefined}>
+        {(["accounts", "funds"] as const).map(by => (
+          <ReportCard key={by} by={by} select={select} front={by === front}
+            active={active} accounts={accounts} colors={colors} reduced={reduced} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+type Grouping = "accounts" | "funds"
+function ReportCard({ by, select, front, active, accounts, colors, reduced }: {
+  by: Grouping
+  select: (next: Grouping) => void
+  front: boolean
+  active: boolean
+  accounts: TtlAccount[]
+  colors: string[]
+  reduced: boolean
+}) {
   const total = accounts.reduce((a, b) => a + b.balance, 0)
   const parts = by === "accounts" ? accounts.map((a) => ({ name: a.name, v: a.balance })) : STATES.map((f) => ({ name: f.name, v: total * f.share }))
   const target = parts.map((p) => (active && total ? (p.v / total) * 100 : 0))
@@ -1406,21 +1474,19 @@ function SceneReport({ active, accounts, colors, reduced }: { active: boolean; a
   const t = useTween([active ? total : 0], reduced, 1400)
   const pct = percentages(parts.map((p) => p.v))
   return (
-    <div className="ttl-scene ttl-scene-report">
-      <div className="ttl-rep-card ttl-rep-back" aria-hidden="true" />
-      <div className="ttl-rep-card">
+      <div className="ttl-rep-card" data-front={front || undefined} data-group={by} inert={!front} aria-hidden={!front}>
         <div className="ttl-rep-head">
           <b>Portfolio &amp; Sentiment</b>
           <div className="ttl-seg" role="tablist" aria-label="Group by">
-            <button type="button" role="tab" aria-selected={by === "accounts"} onClick={() => setBy("accounts")}>
+            <button type="button" role="tab" aria-selected={by === "accounts"} onClick={() => select("accounts")}>
               Channels
             </button>
-            <button type="button" role="tab" aria-selected={by === "funds"} onClick={() => setBy("funds")}>
+            <button type="button" role="tab" aria-selected={by === "funds"} onClick={() => select("funds")}>
               States
             </button>
           </div>
         </div>
-        <div className="ttl-k">Active overdue portfolio</div>
+        <div className="ttl-k">{by === "accounts" ? "Portfolio by channel" : "Portfolio by state"}</div>
         <div className="ttl-rep-total">{formatMoney(t[0])}</div>
         <div className="ttl-rep-row">
           {parts.slice(0, 3).map((p, i) => (
@@ -1451,13 +1517,12 @@ function SceneReport({ active, accounts, colors, reduced }: { active: boolean; a
           ))}
         </div>
       </div>
-    </div>
   )
 }
 
 function Scene({ i, active, reduced, accounts, colors }: { i: number; active: boolean; reduced: boolean; accounts: TtlAccount[]; colors: string[] }) {
   const k = i % 3
-  if (k === 0) return <SceneSetup active={active} reduced={reduced} />
+  if (k === 0) return <SceneSetup />
   if (k === 1) return <ScenePhone active={active} operating={accounts[0]?.balance ?? 0} />
   return <SceneReport active={active} accounts={accounts} colors={colors} reduced={reduced} />
 }
@@ -1481,6 +1546,7 @@ const Coverage = React.memo(function Coverage({ title, limit, perBank, items, re
   const lit = Math.round((c.covered / limit) * DOTS)
   const shown = useTween([c.covered * 0.62, Math.max(1, Math.round(c.banks * 0.35)), c.covered * 0.18], reduced, 700)
   const pos = positionOf(deposit, min, max)
+  const used = Math.round(lit / DOTS * 100)
   return (
     <section className="ttl-sec ttl-cov ttl-corridor-station" data-sec="coverage" data-station="coverage">
       <div className="ttl-station-inner">
@@ -1535,13 +1601,14 @@ const Coverage = React.memo(function Coverage({ title, limit, perBank, items, re
               <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS &amp; email payment links (WhatsApp roadmap); high-risk cases route to pin-code field agents.</p>
             </div>
             <div className="ttl-dots-wrap">
+              <div className="ttl-capacity-label"><span>Automation capacity</span><b>{used}%</b></div>
               <div className="ttl-dots" role="img" aria-label={lit + " of " + DOTS + " portfolio capacity units active"}>
                 {Array.from({ length: DOTS }, (_, i) => (
-                  <i key={i} data-on={i < lit || undefined} style={{ transitionDelay: reduced ? "0ms" : Math.min(i, 400) * 1.4 + "ms" }} />
+                  <i key={i} data-on={i < lit || undefined} style={{ "--wave": ((i % 50) * 3 + Math.floor(i / 50) * 12) + "ms" } as React.CSSProperties} />
                 ))}
               </div>
               <p className="ttl-fine">
-                Each node represents automated risk-scoring &amp; compliance capacity scaling from a single branch pilot to multi-region NBFC rollout.
+                {lit} of {DOTS} units in use. {c.excess > 0 ? formatCompact(c.excess) + " above simulated capacity." : "Each dot represents " + formatCompact(limit / DOTS) + " of portfolio capacity."}
               </p>
             </div>
           </div>
@@ -1726,7 +1793,7 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
       return
     }
     setState("sending")
-    const ok = await settle(onGetStarted ? () => onGetStarted(email.trim()) : undefined, 900)
+    const ok = onGetStarted && await settle(() => onGetStarted(email.trim()), 0)
     setState(ok ? "done" : "error")
   }
   return (
@@ -1743,12 +1810,17 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
                 <Marked text={c.title ?? "Ready to experience\n" + brand + " Treasury?"} />
               </h2>
               <p>{c.text ?? "Get started in less than five minutes. Flexible, secure and streamlined banking for every fund you manage."}</p>
-              {state === "done" ? (
+              {!onGetStarted ? (
+                <div className="ttl-cta-row">
+                  <p>Demo only. Pilot requests are currently unavailable.</p>
+                  <a className="ttl-btn ttl-btn-glass" href="#resources" onClick={go("#resources")}>View architecture</a>
+                </div>
+              ) : state === "done" ? (
                 <div className="ttl-cta-done" role="status">
                   <span className="ttl-done-ic">
                     <Icon d={I.check} size={16} stroke={2.4} />
                   </span>
-                  Check {email.trim()} for your setup link.
+                  Pilot request received. Thank you for your interest.
                 </div>
               ) : (
                 <form className="ttl-cta-row" onSubmit={submit} noValidate>
@@ -1768,7 +1840,7 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
                       aria-label="Work email"
                       aria-invalid={state === "invalid" || undefined}
                     />
-                    <button type="submit" disabled={state === "sending"}>
+                    <button type="submit" aria-busy={state === "sending"} disabled={state === "sending"}>
                       <span className="ttl-morph-label">{c.button ?? "Get started"}</span>
                       <span className="ttl-morph-go">{state === "sending" ? <span className="ttl-spin" /> : <Icon d={I.arrow} size={16} />}</span>
                     </button>
@@ -1811,7 +1883,18 @@ function Dial() {
           const a = (i / ticks.length) * Math.PI * 2
           const long = i % 6 === 0
           const r1 = long ? 128 : 136
-          return <line key={i} x1={160 + Math.cos(a) * r1} y1={160 + Math.sin(a) * r1} x2={160 + Math.cos(a) * 146} y2={160 + Math.sin(a) * 146} stroke="var(--ttl-deep-ink)" strokeOpacity={long ? 0.7 : 0.3} strokeWidth={long ? 1.6 : 1} />
+          return (
+            <line
+              key={i}
+              x1={(160 + Math.cos(a) * r1).toFixed(2)}
+              y1={(160 + Math.sin(a) * r1).toFixed(2)}
+              x2={(160 + Math.cos(a) * 146).toFixed(2)}
+              y2={(160 + Math.sin(a) * 146).toFixed(2)}
+              stroke="var(--ttl-deep-ink)"
+              strokeOpacity={long ? 0.7 : 0.3}
+              strokeWidth={long ? 1.6 : 1}
+            />
+          )
         })}
       </g>
       <g className="ttl-dial-ring">
@@ -1927,8 +2010,7 @@ export default function TealTreasuryLanding({
   className,
 }: TealTreasuryLandingProps) {
   const pal = resolvePalette(palette)
-  const reduced = useReduced()
-  const wide = useWide()
+  const { reduced, wide } = useLandingMedia()
   const corridorActive = wide && !reduced
   const rootRef = React.useRef(null as HTMLDivElement | null)
   const sentinelRef = React.useRef(null as HTMLSpanElement | null)
@@ -1949,6 +2031,7 @@ export default function TealTreasuryLanding({
     n: 0,
   }))
   const [scrolled, setScrolled] = React.useState(false)
+  const [journeyStep,setJourneyStep] = React.useState(0)
   const [feat, setFeat] = React.useState(0)
   const [activeStation, setActiveStation] = React.useState("hero-entry")
   const [briefModal, setBriefModal] = React.useState<TtlBriefModal | null>(null)
@@ -2022,11 +2105,13 @@ export default function TealTreasuryLanding({
   const featItems = (features?.items ?? DEFAULT_FEATURES).slice(0, 3)
   const stats = benefits?.stats ?? DEFAULT_STATS
   const resItems = resources?.items ?? DEFAULT_RESOURCES
+  const swipeStart = React.useRef<number | null>(null)
+  const [cardIndex, setCardIndex] = React.useState(0)
 
   const mountedStations = React.useMemo(() => {
     const enabled = new Set<string>(mergeHeroAndConsole ? ["architecture-previews"] : ["console-stage", "architecture-previews"])
     if (h || mergeHeroAndConsole) enabled.add("hero-entry")
-    if (benefits) enabled.add("benefits")
+    if (benefits) { enabled.add("benefits"); enabled.add("journey") }
     if (features && featItems.length) enabled.add("pillars")
     if (coverage) enabled.add("coverage")
     if (pricing) enabled.add("pricing")
@@ -2045,17 +2130,20 @@ export default function TealTreasuryLanding({
       if (!href || !href.startsWith("#")) return
       const root = rootRef.current
       if (!root) return
-      const id = href.slice(1)
+      const anchor = href.slice(1)
+      const beat = anchor === "field" ? 1 : anchor === "sentiment" ? 2 : 0
+      const id = beat ? "features" : anchor
       if (corridorActive && corridorCtrlRef.current) {
         const rawTargetKey = resolveStationKey(id)
         const targetKey = mergeHeroAndConsole && rawTargetKey === "console-stage" ? "hero-entry" : rawTargetKey
-        if (corridorCtrlRef.current.scrollToStation(targetKey, reduced ? "auto" : "smooth")) {
+        if (corridorCtrlRef.current.scrollToStation(targetKey, reduced ? "auto" : "smooth", beat)) {
           e.preventDefault()
           if (targetKey === "cta") setCtaSignal((s) => s + 1)
           return
         }
       }
-      const el = id === "top" || id === "" ? root : (root.querySelector('[data-sec="' + id + '"]') as HTMLElement | null)
+      const el = id === "features" ? root.querySelector<HTMLElement>('[data-feat="' + beat + '"]') :
+        id === "top" || id === "" ? root : (root.querySelector('[data-sec="' + id + '"]') as HTMLElement | null)
       if (!el) return
       e.preventDefault()
       el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" })
@@ -2150,15 +2238,24 @@ export default function TealTreasuryLanding({
     const q = gsap.utils.selector(root)
     const one = (s: string) => q(s)[0] as Element | undefined
 
-    // Crisp fast intro reveal on opening headline words and CTAs (no mask clipping)
+    // Keep the headline accessible as one phrase while its accent settles.
     const intro = gsap.timeline({ defaults: { ease: "power3.out" } })
     const heroWords = q(".ttl-hero-word")
     const heroFades = q(".ttl-hero-fade")
     if (heroWords.length) {
       intro.fromTo(heroWords, { y: 14, autoAlpha: 0.15 }, { y: 0, autoAlpha: 1, duration: 0.5, stagger: 0.03, clearProps: "transform,opacity,visibility" })
     }
+    const letters = q(".ttl-signal-letter")
+    if (letters.length) {
+      intro.fromTo(letters, {
+        yPercent: (i: number) => [24, -18, 38, -26][i % 4],
+        rotation: (i: number) => i % 2 ? 6 : -5,
+        opacity: 0.3,
+      }, { yPercent: 0, rotation: 0, opacity: 1, duration: .62, stagger: .032,
+        ease: "back.out(1.25)", clearProps: "transform,opacity" }, .17)
+    }
     if (heroFades.length) {
-      intro.fromTo(heroFades, { y: 10, autoAlpha: 0.1 }, { y: 0, autoAlpha: 1, duration: 0.45, stagger: 0.05, clearProps: "transform,opacity,visibility" }, heroWords.length ? "-=0.3" : 0)
+      intro.fromTo(heroFades, { y: 10, autoAlpha: 0.65 }, { y: 0, autoAlpha: 1, duration: 0.38, stagger: 0.025, clearProps: "transform,opacity,visibility" }, 0.08)
     }
 
     let ctrl: CorridorController | null = null
@@ -2177,6 +2274,7 @@ export default function TealTreasuryLanding({
         gridEl: gridRef.current,
         progressEl: one(".ttl-progress") as HTMLElement | null,
         onStationChange: (id) => setActiveStation((prev) => (prev === id ? prev : id)),
+        onJourneyStep: setJourneyStep,
         onFeatureBeatChange: (beat) => setFeat((prev) => (prev === beat ? prev : beat)),
         onDialProgress: (p) => {
           if (dialTicks.length) gsap.set(dialTicks, { rotation: 140 * p, svgOrigin: "160 160" })
@@ -2189,7 +2287,7 @@ export default function TealTreasuryLanding({
       mm = gsap.context(() => {
         const prog = q(".ttl-progress")
         if (prog.length) gsap.fromTo(prog, { scaleX: 0 }, { scaleX: 1, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 } })
-        const device = one(".ttl-device")
+        const device = one(".ttl-device-wrap .ttl-device")
         if (device)
           gsap.fromTo(
             device,
@@ -2198,16 +2296,18 @@ export default function TealTreasuryLanding({
           )
         const words = q(".ttl-bword")
         if (words.length && one(".ttl-benefits-text"))
-          gsap.fromTo(words, { opacity: 0.2 }, { opacity: 1, stagger: 0.04, ease: "none", scrollTrigger: { trigger: one(".ttl-benefits-text"), start: "top 85%", end: "bottom 50%", scrub: true } })
+          gsap.fromTo(words, { opacity: 0.64 }, { opacity: 1, stagger: 0.04, ease: "none", scrollTrigger: { trigger: one(".ttl-benefits-text"), start: "top 85%", end: "bottom 50%", scrub: true } })
         if (q(".ttl-stat-rule").length && one(".ttl-stats"))
           gsap.fromTo(q(".ttl-stat-rule"), { scaleX: 0 }, { scaleX: 1, duration: 1, ease: "power3.inOut", stagger: 0.12, scrollTrigger: { trigger: one(".ttl-stats"), start: "top 88%", once: true } })
         const rise = q("[data-ttl-rise]")
         if (rise.length) {
-          gsap.set(rise, { y: 20, scale: 0.96, autoAlpha: 0 })
           ScrollTrigger.batch(rise, {
             start: "top 92%",
             once: true,
-            onEnter: (els) => gsap.to(els, { y: 0, scale: 1, autoAlpha: 1, duration: 0.75, ease: "power3.out", stagger: 0.06, overwrite: true }),
+            onEnter: (els) => gsap.fromTo(els, { y: 12, opacity: .7 }, {
+              y: 0, opacity: 1, duration: .48, ease: "power3.out",
+              stagger: { amount: .18 }, clearProps: "transform,opacity", overwrite: "auto",
+            }),
           })
         }
         if (q(".ttl-price-check path").length && one(".ttl-price-list"))
@@ -2233,7 +2333,7 @@ export default function TealTreasuryLanding({
     return () => {
       ro?.disconnect()
       clearTimeout(t)
-      intro.kill()
+      intro.revert()
       ctrl?.destroy()
       corridorCtrlRef.current = null
       mm?.revert()
@@ -2271,7 +2371,6 @@ export default function TealTreasuryLanding({
       data-corridor={corridorActive ? "on" : undefined}
       data-merged-hero={mergeHeroAndConsole ? "true" : undefined}
     >
-      <LandingStyles />
       <a href="#main-content" className="ttl-skip">Skip to main content</a>
       <span ref={sentinelRef} className="ttl-sentinel" aria-hidden="true" />
       {nav ? <Nav brand={brand} logo={logo} nav={nav} go={go} scrolled={scrolled} /> : null}
@@ -2294,12 +2393,16 @@ export default function TealTreasuryLanding({
                             <span aria-hidden="true">·</span>
                             <span>{fund}</span>
                           </div>
-                          <h1 className="ttl-h1 ttl-h1--merged">
+                          <h1 className="ttl-h1 ttl-h1--merged" aria-label={heroTitle.replaceAll("*", "")}>
                             {markedWords(heroTitle).map((w, i, all) => (
                               <React.Fragment key={i}>
-                                <span className="ttl-mask">
+                                <span className="ttl-mask" aria-hidden="true">
                                   <span className="ttl-hero-word">
-                                    <span className={w.mark ? "ttl-gold" : undefined}>{w.word}</span>
+                                    {w.mark ? <span className="ttl-gold ttl-signal">
+                                      {Array.from(w.word).map((letter, index) =>
+                                        <span className="ttl-signal-letter" key={index}>{letter}</span>
+                                      )}
+                                    </span> : w.word}
                                     {w.tail}
                                   </span>
                                 </span>
@@ -2322,13 +2425,13 @@ export default function TealTreasuryLanding({
                             {(h?.primary ?? { label: "Request pilot" }).label}
                           </a>
                           <button type="button" className="ttl-walk-cue ttl-walk-cue--inline" onClick={() => handleStationSelect("benefits")}>
-                            <span>Walk corridor</span>
+                            <span>Explore</span>
                             <Icon d={I.down} size={13} />
                           </button>
                         </div>
                       </header>
 
-                      <div className="ttl-merged-console-wrap ttl-hero-fade">
+                      <div className="ttl-merged-console-wrap">
                         <h2 className="visually-hidden">Interactive Recovery Console</h2>
                         <div className="ttl-device ttl-device--merged">
                           <div className="ttl-device-bezel ttl-device-bezel--merged">
@@ -2435,6 +2538,9 @@ export default function TealTreasuryLanding({
                 </section>
               ) : null}
 
+              {benefits && <RecoveryJourney step={journeyStep} reduced={reduced} pinned={corridorActive}
+                select={i=>{setJourneyStep(i);corridorCtrlRef.current?.scrollToStation("journey","auto",i)}} />}
+
               {/* 04 core pillars */}
               {features && featItems.length ? (
                 <section className="ttl-sec ttl-feats ttl-corridor-station" data-sec="features" data-station="pillars">
@@ -2442,10 +2548,10 @@ export default function TealTreasuryLanding({
                     <div className="ttl-wrap">
                       <div className="ttl-label ttl-feat-label">{features.label ?? "Features"}</div>
                       <div className="ttl-feat-grid">
-                        <div className="ttl-stage-col">
+                        {corridorActive && <div className="ttl-stage-col">
                           <div className="ttl-stage" data-scene={feat % 3}>
                             {featItems.map((_, i) => (
-                              <div key={i} className="ttl-stage-layer" data-on={feat === i || undefined} aria-hidden={feat !== i}>
+                              <div key={i} className="ttl-stage-layer" inert={feat !== i} data-on={feat === i || undefined} aria-hidden={feat !== i}>
                                 <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
                               </div>
                             ))}
@@ -2453,13 +2559,50 @@ export default function TealTreasuryLanding({
                               <b>{String(feat + 1).padStart(2, "0")}</b> / {String(featItems.length).padStart(2, "0")}
                             </div>
                           </div>
-                        </div>
+                        </div>}
                         <div className="ttl-feat-copy">
+                          <div className="ttl-feat-steps" role="group" aria-label="Core pillars"
+                            data-trio={featItems.length === 3 || undefined}>
+                            {featItems.length === 3 && (
+                              <svg viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true">
+                                <path d="M50 33 Q150 -3 250 33" />
+                                <path d="M50 33 Q150 -3 250 33" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - feat * 50} />
+                              </svg>
+                            )}
+                            {featItems.map((f, i) => (
+                              <button key={f.title} type="button" className="ttl-feat-step"
+                                aria-controls={uid + "-pillar-" + i}
+                                aria-pressed={feat === i}
+                                onKeyDown={event => {
+                                  const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+                                  if (!delta) return
+                                  event.preventDefault()
+                                  const next = (i + featItems.length + delta) % featItems.length
+                                  const button = event.currentTarget.parentElement?.querySelectorAll("button")[next]
+                                  button?.focus({preventScroll:true})
+                                  button?.click()
+                                }}
+                                onClick={() => {
+                                  if (corridorActive) {
+                                    // Jump directly so a 1-to-3 click never activates the middle demo.
+                                    setFeat(i)
+                                    corridorCtrlRef.current?.scrollToStation("pillars", "auto", i)
+                                  } else {
+                                    document.getElementById(uid + "-pillar-" + i)?.scrollIntoView({
+                                      behavior: reduced ? "instant" : "smooth", block: "start",
+                                    })
+                                  }
+                                }}>
+                                <b>{String(i + 1).padStart(2, "0")}</b>
+                                <span>{featItems.length === 3 ? ["Risk scoring", "Field visits", "Insights"][i] : f.title}</span>
+                              </button>
+                            ))}
+                          </div>
                           <div className="ttl-feat-panels">
                             {featItems.map((f, i) => (
-                              <article key={f.title} className="ttl-feat" data-feat={i} data-on={feat === i || undefined} aria-hidden={corridorActive && feat !== i ? true : undefined}>
+                              <article key={f.title} id={uid + "-pillar-" + i} className="ttl-feat" data-feat={i} data-on={feat === i || undefined} aria-hidden={corridorActive && feat !== i ? true : undefined}>
                                 <div className="ttl-feat-inline">
-                                  <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />
+                                  {!corridorActive && <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />}
                                 </div>
                                 <span className="ttl-feat-n">{String(i + 1).padStart(2, "0")}</span>
                                 <h3 className="ttl-h3 ttl-feat-title">{f.title}</h3>
@@ -2467,24 +2610,7 @@ export default function TealTreasuryLanding({
                               </article>
                             ))}
                           </div>
-                          <div className="ttl-feat-steps" role="tablist" aria-label="Core pillars steps">
-                            {featItems.map((f, i) => (
-                              <button
-                                key={f.title}
-                                type="button"
-                                role="tab"
-                                aria-selected={feat === i}
-                                className="ttl-feat-step"
-                                data-on={feat === i || undefined}
-                                onClick={() => {
-                                  setFeat(i)
-                                  corridorCtrlRef.current?.scrollToStation("pillars", reduced ? "auto" : "smooth", i)
-                                }}
-                              >
-                                {String(i + 1).padStart(2, "0")}
-                              </button>
-                            ))}
-                          </div>
+
                         </div>
                       </div>
                     </div>
@@ -2497,7 +2623,7 @@ export default function TealTreasuryLanding({
                 <div className="ttl-station-inner">
                   <div className="ttl-wrap" style={{ display: "grid", gap: "1rem" }}>
                     <EscalationMeterSection portalUrl={portalUrl} />
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1rem" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "1rem" }}>
                       <HalftoneSentimentCard />
                       <AuditLatticePreview />
                     </div>
@@ -2565,7 +2691,27 @@ export default function TealTreasuryLanding({
                       <h2 className="ttl-h2 ttl-res-title" data-ttl-rise>
                         <Marked text={resources.title ?? "*Helpful resources* to get you up and running\nwith the software built for private markets"} />
                       </h2>
-                      <div className="ttl-res-grid">
+                      <div className="iq-gallery" role="group" aria-label="Architecture card gallery"
+                        onKeyDown={e=>{
+                          if (!["ArrowLeft","ArrowRight"].includes(e.key)) return
+                          e.preventDefault()
+                          const next = (cardIndex + (e.key==="ArrowRight"?1:-1) + resItems.length) % resItems.length
+                          setCardIndex(next)
+                          e.currentTarget.querySelectorAll<HTMLButtonElement>(".iq-picker button")[next]?.focus({preventScroll:true})
+                        }}>
+                        <div className="iq-picker" role="group" aria-label="Choose architecture card">
+                          {resItems.map((item,i)=>
+                            <button key={item.title} type="button" aria-pressed={i===cardIndex} onClick={()=>setCardIndex(i)}>
+                              <span>{String(i+1).padStart(2,"0")}</span>{item.tag}
+                              <Icon d={I.arrow} size={16}/>
+                            </button>)}
+                        </div>
+                        <div className="iq-deck" onTouchStart={e=>{swipeStart.current=e.touches[0].clientX}}
+                          onTouchEnd={e=>{
+                            const dx=e.changedTouches[0].clientX-(swipeStart.current??e.changedTouches[0].clientX)
+                            swipeStart.current=null
+                            if(Math.abs(dx)>45) setCardIndex(i=>(i+(dx<0?1:-1)+resItems.length)%resItems.length)
+                          }}>
                         {resItems.map((r, i) => {
                           const detail = DEFAULT_RESOURCE_DETAILS[r.tag] ?? DEFAULT_RESOURCE_DETAILS["Core Architecture"]
                           const openCardBrief = () =>
@@ -2577,8 +2723,16 @@ export default function TealTreasuryLanding({
                               actionLabel: detail.actionLabel,
                               actionHref: detail.actionHref,
                             })
+                          const offset = i-cardIndex
+                          const cardProps = {
+                            inert: offset!==0,
+                            style: {
+                              zIndex:resItems.length-Math.abs(offset),
+                              transform:"translate("+Math.sign(offset)*(offset?10+Math.abs(offset)*4:0)+"%,"+Math.abs(offset)*2+"%) rotate("+offset*3+"deg) scale("+(1-Math.abs(offset)*.047)+")",
+                            },
+                          }
                           return r.href ? (
-                            <a key={r.title} className="ttl-res-card" href={r.href} onClick={go(r.href)}>
+                            <a {...cardProps} key={r.title} className="ttl-res-card" href={r.href} onClick={go(r.href)}>
                               <div className="ttl-res-thumb">
                                 <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
                               </div>
@@ -2591,7 +2745,7 @@ export default function TealTreasuryLanding({
                               </div>
                             </a>
                           ) : (
-                            <button key={r.title} type="button" className="ttl-res-card" onClick={openCardBrief}>
+                            <button {...cardProps} key={r.title} type="button" className="ttl-res-card" onClick={openCardBrief}>
                               <div className="ttl-res-thumb">
                                 <ResourceArt art={r.art ?? (["dashboard", "report", "line", "multi"] as TtlResourceArt[])[i % 4]} i={i} uid={uid} />
                               </div>
@@ -2605,6 +2759,8 @@ export default function TealTreasuryLanding({
                             </button>
                           )
                         })}
+                        </div>
+                        <span className="ttl-sr-only" aria-live="polite">{resItems[cardIndex]?.title}</span>
                       </div>
                     </div>
                   </div>
@@ -2719,11 +2875,9 @@ export default function TealTreasuryLanding({
           <div className="ttl-brief-box">
             <div className="ttl-brief-head">
               <span className="ttl-brief-tag">{briefModal.eyebrow}</span>
-              <form method="dialog">
-                <button type="submit" className="ttl-brief-close" aria-label="Dismiss" onClick={closeBriefModal}>
-                  <Icon d={I.close} size={16} />
-                </button>
-              </form>
+              <button type="button" className="ttl-brief-close" aria-label="Dismiss" onClick={closeBriefModal}>
+                <Icon d={I.close} size={16} />
+              </button>
             </div>
             <h2 id={uid + "-brief-title"} className="ttl-brief-title">
               {briefModal.title}
@@ -2752,11 +2906,9 @@ export default function TealTreasuryLanding({
                   {briefModal.actionLabel}
                 </a>
               ) : null}
-              <form method="dialog">
-                <button type="submit" className="ttl-btn ttl-btn-ghost ttl-btn-sm" onClick={closeBriefModal}>
-                  Close
-                </button>
-              </form>
+              <button type="button" className="ttl-btn ttl-btn-ghost ttl-btn-sm" onClick={closeBriefModal}>
+                Close
+              </button>
             </div>
           </div>
         ) : null}
@@ -2764,10 +2916,6 @@ export default function TealTreasuryLanding({
     </div>
   )
 }
-
-const LandingStyles = React.memo(function LandingStyles() {
-  return <style>{TTL_CSS}</style>
-})
 
 function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active?: boolean }) {
   const ref = React.useRef(null as HTMLDivElement | null)
@@ -2786,782 +2934,5 @@ function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active
     </div>
   )
 }
-
-const TTL_CSS = `
-.ttl-root{--ttl-sans:"Inter Tight","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;position:relative;min-height:var(--ttl-h);background:var(--ttl-page);color:var(--ttl-ink);font-family:var(--ttl-sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:clip;isolation:isolate}
-.ttl-root *,.ttl-root *::before,.ttl-root *::after{box-sizing:border-box}
-.ttl-root :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-.ttl-root :where(input){font:inherit;color:inherit}
-.ttl-root :where(a){color:inherit;text-decoration:none}
-.ttl-root :where(h1,h2,h3,p,ul,dl,dd){margin:0;padding:0}
-.ttl-root :where(ul){list-style:none}
-.ttl-root :where(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--ttl-gold);outline-offset:2px;border-radius:6px}
-.ttl-skip{position:fixed;left:12px;top:-80px;z-index:100;padding:10px 16px;border-radius:999px;background:var(--ttl-accent);color:var(--ttl-accent-ink);font-size:13px;font-weight:500;transition:top .2s}
-.ttl-skip:focus{top:12px}
-.visually-hidden{position:absolute!important;clip-path:inset(50%)!important;overflow:hidden!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;border:0!important;white-space:nowrap!important}
-.ttl-svg{display:block;max-width:none;flex:none}
-.ttl-sentinel{position:absolute;top:0;left:0;width:1px;height:24px;pointer-events:none}
-.ttl-wrap{width:100%;max-width:1200px;margin:0 auto;padding:0 24px;position:relative}
-.ttl-gold{color:var(--ttl-gold)}
-.ttl-h1{font-size:clamp(42px,7.2vw,92px);line-height:1;letter-spacing:-.04em;font-weight:400;text-align:center}
-.ttl-h2{font-size:clamp(30px,4.4vw,52px);line-height:1.04;letter-spacing:-.035em;font-weight:400}
-.ttl-h3{font-size:18px;line-height:1.25;letter-spacing:-.01em;font-weight:500}
-.ttl-k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ttl-muted)}
-.ttl-fine{font-size:12px;line-height:1.5;color:var(--ttl-muted)}
-.ttl-mask{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.08em;margin-bottom:-.08em}
-.ttl-hero-word{display:inline-block;will-change:transform}
-
-.ttl-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 22px;border-radius:999px;font-size:14px;font-weight:500;white-space:nowrap;transition:transform .25s cubic-bezier(.2,.8,.2,1),background-color .25s,box-shadow .25s,opacity .2s}
-.ttl-btn:hover{transform:translateY(-1px)}
-.ttl-btn:active{transform:translateY(0) scale(.98)}
-.ttl-btn:disabled{opacity:.6;cursor:default;transform:none}
-.ttl-btn-sm{height:36px;padding:0 16px;font-size:13px}
-.ttl-btn-dark{background:var(--ttl-accent);color:var(--ttl-accent-ink)}
-.ttl-btn-dark:hover{box-shadow:0 10px 24px -12px var(--ttl-accent)}
-.ttl-btn-lilac{background:var(--ttl-lilac);color:var(--ttl-lilac-ink)}
-.ttl-btn-ghost{border:1px solid var(--ttl-rule);background:var(--ttl-paper)}
-.ttl-btn-glass{background:rgba(255,255,255,.42);color:var(--ttl-ink);border:1px solid rgba(255,255,255,.6);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.ttl-btn[data-busy]{opacity:.8}
-.ttl-link{font-size:13px;text-decoration:underline;text-underline-offset:3px;color:var(--ttl-muted)}
-.ttl-link:hover{color:var(--ttl-ink)}
-
-/* nav */
-.ttl-nav{position:sticky;top:0;z-index:40;transition:background-color .25s,box-shadow .25s}
-.ttl-nav[data-scrolled]{background:color-mix(in srgb,var(--ttl-page) 94%,var(--ttl-paper));box-shadow:0 1px 0 var(--ttl-rule)}
-.ttl-nav-in{max-width:1200px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;gap:28px;position:relative}
-.ttl-brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
-.ttl-nav-links{display:flex;align-items:center;gap:6px;flex:1}
-.ttl-nav-link{display:inline-flex;align-items:center;gap:4px;padding:8px 10px;border-radius:8px;font-size:14px;color:var(--ttl-ink);opacity:.82;transition:opacity .2s,background-color .2s}
-.ttl-nav-link:hover,.ttl-nav-link[aria-expanded="true"]{opacity:1;background:color-mix(in srgb,var(--ttl-ink) 5%,transparent)}
-.ttl-caret{transition:transform .3s}
-.ttl-nav-link[aria-expanded="true"] .ttl-caret{transform:rotate(180deg)}
-.ttl-nav-end{display:flex;align-items:center;gap:8px;margin-left:auto}
-.ttl-prod{position:relative}
-.ttl-prod-panel{position:absolute;top:calc(100% + 8px);left:-12px;width:360px;padding:8px;border-radius:16px;background:var(--ttl-paper);border:1px solid var(--ttl-rule);box-shadow:0 30px 60px -30px rgba(16,41,45,.35);opacity:0;visibility:hidden;transform:translateY(-6px) scale(.98);transform-origin:20% 0;transition:opacity .25s,transform .35s cubic-bezier(.2,.8,.2,1),visibility .25s}
-.ttl-prod-panel::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
-.ttl-prod-panel[data-open]{opacity:1;visibility:visible;transform:none}
-.ttl-prod-item{display:flex;gap:12px;padding:12px;border-radius:10px;transition:background-color .2s}
-.ttl-prod-item:hover{background:var(--ttl-page)}
-.ttl-prod-item b{display:block;font-weight:500;font-size:14px}
-.ttl-prod-item small{display:block;font-size:12.5px;color:var(--ttl-muted);line-height:1.4}
-.ttl-prod-ic{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--ttl-page);color:var(--ttl-gold);flex:none}
-.ttl-burger{display:none;width:40px;height:40px;place-items:center;border-radius:10px}
-.ttl-sheet{display:none}
-.ttl-progress{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ttl-gold);transform:scaleX(0);transform-origin:0 50%;opacity:.9}
-
-/* hero */
-.ttl-hero{position:relative;padding:72px 0 0}
-.ttl-hero-glow{position:absolute;left:50%;top:260px;width:min(1100px,120vw);height:640px;transform:translateX(-50%);background:radial-gradient(closest-side,color-mix(in srgb,var(--ttl-lilac) 70%,transparent),transparent 72%);opacity:.65;pointer-events:none;z-index:-1}
-.ttl-hero-grid{position:absolute;inset:0 0 auto 0;height:560px;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;background-position:center -1px;-webkit-mask-image:radial-gradient(ellipse 60% 70% at 50% 0%,#000 30%,transparent 75%);mask-image:radial-gradient(ellipse 60% 70% at 50% 0%,#000 30%,transparent 75%);opacity:.55;pointer-events:none;z-index:-1}
-.ttl-hero-head{display:flex;flex-direction:column;align-items:center;text-align:center}
-.ttl-hero-text{max-width:560px;margin-top:22px;font-size:17px;color:var(--ttl-muted)}
-.ttl-hero-ctas{display:flex;gap:10px;margin-top:28px;flex-wrap:wrap;justify-content:center}
-.ttl-device-wrap{position:relative;max-width:1080px;margin:64px auto 0;padding:0 24px;perspective:1800px}
-.ttl-device{transform-origin:50% 100%;will-change:transform}
-.ttl-device-bezel{border-radius:22px;padding:10px;background:linear-gradient(160deg,#1b1f22,#0b0d0e);box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 50px 100px -40px rgba(16,41,45,.55),0 20px 40px -30px rgba(16,41,45,.4)}
-.ttl-floats{position:absolute;inset:0;z-index:3;pointer-events:none}
-.ttl-float{position:absolute;right:-28px;top:-36px}
-.ttl-float-2{right:auto;top:auto;left:-72px;bottom:26px}
-.ttl-float-2 .ttl-flow{width:322px}
-.ttl-float-in{will-change:transform}
-.ttl-flow{pointer-events:auto;width:332px;padding:12px;border-radius:12px;background:var(--ttl-deep);color:var(--ttl-deep-ink);box-shadow:0 24px 50px -24px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.06);animation:ttl-flash .9s cubic-bezier(.2,.8,.2,1)}
-.ttl-flow-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font-size:12px;color:var(--ttl-deep-muted);margin-bottom:10px}
-.ttl-flow-top b{color:var(--ttl-deep-ink);font-weight:500;font-variant-numeric:tabular-nums}
-.ttl-flow-top em{font-style:normal;color:#e0ce7a}
-.ttl-flow-row{display:flex;align-items:center;gap:8px}
-.ttl-flow-chip{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,.07);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ttl-flow-chip i{width:16px;height:16px;border-radius:5px;background:var(--ttl-gold);flex:none}
-.ttl-flow-chip-b i{background:var(--ttl-lilac)}
-.ttl-flow-arrow{color:var(--ttl-deep-muted)}
-.ttl-flow-arrow path{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
-.ttl-flow-arrow path:first-child{stroke-dasharray:3 4;animation:ttl-dash 1s linear infinite}
-@keyframes ttl-dash{to{stroke-dashoffset:-14}}
-@keyframes ttl-flash{from{box-shadow:0 0 0 2px var(--ttl-gold),0 24px 50px -24px rgba(0,0,0,.55)}}
-
-/* dashboard */
-.ttl-dash{display:grid;grid-template-columns:208px 1fr;height:650px;border-radius:13px;overflow:hidden;background:var(--ttl-paper);color:var(--ttl-ink);font-size:13px}
-.ttl-side{background:color-mix(in srgb,var(--ttl-page) 70%,var(--ttl-paper));border-right:1px solid var(--ttl-rule);padding:16px 10px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
-.ttl-side-brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px;padding:2px 8px 14px}
-.ttl-side-label{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ttl-muted);padding:12px 8px 6px}
-.ttl-side-item,.ttl-side-acc{display:flex;align-items:center;gap:9px;width:100%;padding:7px 8px;border-radius:7px;text-align:left;color:var(--ttl-muted);transition:background-color .2s,color .2s}
-.ttl-side-item:hover,.ttl-side-acc:hover{background:color-mix(in srgb,var(--ttl-ink) 5%,transparent);color:var(--ttl-ink)}
-.ttl-side-item[data-on],.ttl-side-acc[data-on]{background:var(--ttl-paper);color:var(--ttl-ink);box-shadow:0 1px 2px rgba(16,41,45,.08),0 0 0 1px var(--ttl-rule)}
-.ttl-side-acc i{width:8px;height:8px;border-radius:3px;flex:none}
-.ttl-side-acc span{flex:1}
-.ttl-side-acc small{font-variant-numeric:tabular-nums;font-size:11.5px}
-.ttl-side-foot{margin-top:auto;display:flex;align-items:center;gap:9px;padding:7px 8px;color:var(--ttl-muted);font-size:12.5px}
-.ttl-main{position:relative;padding:18px 26px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
-.ttl-crumbs{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ttl-muted);padding-bottom:14px;border-bottom:1px solid var(--ttl-rule)}
-.ttl-crumbs b{color:var(--ttl-ink);font-weight:500}
-.ttl-live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--ttl-good) 10%,transparent);color:var(--ttl-good);font-size:11px}
-.ttl-live i{width:6px;height:6px;border-radius:50%;background:currentColor;animation:ttl-pulse 1.8s ease-in-out infinite}
-@keyframes ttl-pulse{50%{opacity:.25}}
-.ttl-tabs-sm{display:none}
-.ttl-view{padding-top:18px;flex:1;min-height:0;display:flex;flex-direction:column;animation:ttl-in .4s cubic-bezier(.2,.8,.2,1)}
-@keyframes ttl-in{from{opacity:0;transform:translateY(8px)}}
-.ttl-ov-head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start}
-.ttl-ov-head .ttl-k{margin-top:14px}
-.ttl-total{font-size:clamp(26px,3.4vw,38px);letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px}
-.ttl-delta{font-size:12px;color:var(--ttl-muted);margin-top:4px}
-.ttl-delta span{color:var(--ttl-good);font-weight:500}
-.ttl-spark{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:1;max-width:320px}
-.ttl-spark-svg{width:100%;height:84px}
-.ttl-seg{display:inline-flex;padding:3px;border-radius:9px;background:var(--ttl-page);border:1px solid var(--ttl-rule)}
-.ttl-seg button{padding:4px 10px;border-radius:6px;font-size:11.5px;color:var(--ttl-muted);transition:background-color .25s,color .25s,box-shadow .25s}
-.ttl-seg button[aria-selected="true"]{background:var(--ttl-paper);color:var(--ttl-ink);box-shadow:0 1px 2px rgba(16,41,45,.12)}
-.ttl-accs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}
-.ttl-acc{display:flex;flex-direction:column;gap:3px;text-align:left;padding:12px;border-radius:10px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);transition:border-color .25s,transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,opacity .3s}
-.ttl-acc:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--ttl-ink) 25%,transparent);box-shadow:0 14px 26px -18px rgba(16,41,45,.4)}
-.ttl-acc[data-on]{border-color:var(--ttl-gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--ttl-gold) 18%,transparent)}
-.ttl-acc[data-dim]{opacity:.5}
-.ttl-acc-top{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ttl-muted)}
-.ttl-acc-top i{width:8px;height:8px;border-radius:3px}
-.ttl-acc-go{margin-left:auto;opacity:0;transform:translateX(-4px);transition:opacity .25s,transform .25s}
-.ttl-acc:hover .ttl-acc-go{opacity:1;transform:none}
-.ttl-acc-bal{font-size:15px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.ttl-acc-kind{font-size:11px;color:var(--ttl-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ttl-recent{margin-top:16px;display:flex;flex-direction:column}
-.ttl-recent-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;font-size:12.5px}
-.ttl-recent-head b{font-weight:500}
-.ttl-recent-row{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;padding:7px 0;border-top:1px solid var(--ttl-rule);font-size:12px;animation:ttl-in .45s cubic-bezier(.2,.8,.2,1) both}
-.ttl-recent-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ttl-break{margin-top:auto;padding-top:16px}
-.ttl-break-head{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
-.ttl-break-head b{font-weight:500;font-size:13px}
-.ttl-break-head span{font-size:11.5px;color:var(--ttl-muted)}
-.ttl-bar{position:relative;display:flex;gap:3px;height:12px}
-.ttl-bar span{display:block;height:100%;border-radius:3px;min-width:3px;transition:opacity .3s,transform .3s;outline-offset:2px}
-.ttl-bar span:hover,.ttl-bar span:focus-visible{transform:scaleY(1.35)}
-.ttl-bar span[data-dim]{opacity:.3}
-.ttl-bar-lg{height:16px}
-.ttl-tip{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);padding:5px 9px;border-radius:7px;background:var(--ttl-ink);color:var(--ttl-paper);font-size:11px;font-style:normal;white-space:nowrap;pointer-events:none;animation:ttl-in .25s}
-.ttl-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:var(--ttl-muted)}
-.ttl-legend span{display:inline-flex;align-items:center;gap:6px}
-.ttl-legend i{width:8px;height:8px;border-radius:3px}
-
-.ttl-move .ttl-h3,.ttl-act .ttl-h3{margin-bottom:14px}
-.ttl-form{display:flex;flex-direction:column;gap:12px;max-width:520px}
-.ttl-pick{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
-.ttl-pick-col{display:flex;flex-direction:column;gap:6px}
-.ttl-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--ttl-rule);font-size:12.5px;transition:border-color .2s,background-color .2s,box-shadow .2s}
-.ttl-pill small{color:var(--ttl-muted);font-variant-numeric:tabular-nums}
-.ttl-pill[aria-pressed="true"]{border-color:var(--ttl-ink);background:color-mix(in srgb,var(--ttl-gold) 8%,var(--ttl-paper));box-shadow:0 0 0 1px var(--ttl-ink) inset}
-.ttl-swap{display:grid;place-items:center;width:32px;height:32px;margin-top:18px;border-radius:50%;border:1px solid var(--ttl-rule);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
-.ttl-swap:hover{transform:rotate(180deg)}
-.ttl-field{display:flex;flex-direction:column;gap:6px}
-.ttl-amt{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--ttl-rule);padding:2px 0 6px;transition:border-color .2s}
-.ttl-amt:focus-within{border-color:var(--ttl-ink)}
-.ttl-amt b{font-weight:400;font-size:26px;color:var(--ttl-muted)}
-.ttl-amt input{border:0;outline:0;background:none;font-size:26px;letter-spacing:-.02em;width:100%;font-variant-numeric:tabular-nums;padding:0}
-.ttl-chips{display:flex;gap:6px;flex-wrap:wrap}
-.ttl-chips button{padding:5px 10px;border-radius:999px;background:var(--ttl-page);font-size:12px;border:1px solid var(--ttl-rule);transition:background-color .2s}
-.ttl-chips button:hover{background:var(--ttl-paper)}
-.ttl-memo{border:1px solid var(--ttl-rule);border-radius:8px;padding:8px 10px;font-size:12.5px;background:var(--ttl-paper);outline:0}
-.ttl-memo:focus{border-color:var(--ttl-ink)}
-.ttl-form .ttl-btn{align-self:flex-start;height:40px}
-.ttl-err{font-size:12.5px;color:#b3412e}
-.ttl-review{display:flex;flex-direction:column;gap:14px;max-width:460px;animation:ttl-in .5s cubic-bezier(.2,.8,.2,1)}
-.ttl-route{display:flex;align-items:center;gap:12px;font-size:13px}
-.ttl-route span{padding:6px 10px;border-radius:8px;background:var(--ttl-page);border:1px solid var(--ttl-rule)}
-.ttl-route-line{color:var(--ttl-gold)}
-.ttl-route-line path{stroke-dasharray:4 4;animation:ttl-dash .8s linear infinite}
-.ttl-review-amt{font-size:34px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.ttl-dl{display:flex;flex-direction:column;border-top:1px solid var(--ttl-rule)}
-.ttl-dl div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--ttl-rule);font-size:12.5px}
-.ttl-dl dt{color:var(--ttl-muted)}
-.ttl-dl dd{font-variant-numeric:tabular-nums}
-.ttl-row{display:flex;gap:8px}
-.ttl-row .ttl-btn{height:40px}
-.ttl-done{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-weight:500}
-.ttl-done-ic{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ttl-good);color:#fff;animation:ttl-pop .5s cubic-bezier(.3,1.6,.5,1)}
-@keyframes ttl-pop{from{transform:scale(.3);opacity:0}}
-.ttl-act{display:flex;flex-direction:column;min-height:0;flex:1}
-.ttl-act-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.ttl-ledger{overflow:auto;flex:1;min-height:0;border-top:1px solid var(--ttl-rule);scrollbar-width:thin}
-.ttl-ledger li{display:grid;grid-template-columns:64px 1fr auto 130px;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid var(--ttl-rule);animation:ttl-in .45s cubic-bezier(.2,.8,.2,1) both}
-.ttl-ledger li:nth-child(2){animation-delay:.04s}
-.ttl-ledger li:nth-child(3){animation-delay:.08s}
-.ttl-ledger li:nth-child(4){animation-delay:.12s}
-.ttl-ledger li:nth-child(n+5){animation-delay:.16s}
-.ttl-led-date{color:var(--ttl-muted);font-size:12px}
-.ttl-led-text{display:flex;flex-direction:column;min-width:0}
-.ttl-led-text small{color:var(--ttl-muted);font-size:11px}
-.ttl-led-status{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--ttl-page);color:var(--ttl-muted)}
-.ttl-led-status[data-s="Settled"]{background:color-mix(in srgb,var(--ttl-good) 10%,transparent);color:var(--ttl-good)}
-.ttl-led-status[data-s="Pending"]{background:color-mix(in srgb,var(--ttl-gold) 14%,transparent);color:var(--ttl-gold)}
-.ttl-led-amt{text-align:right;font-variant-numeric:tabular-nums}
-.ttl-led-amt[data-in]{color:var(--ttl-good)}
-.ttl-led-empty{display:block!important;color:var(--ttl-muted);padding:20px 2px}
-
-/* sections */
-.ttl-sec{position:relative;padding:120px 0}
-.ttl-split{display:grid;grid-template-columns:200px 1fr;gap:40px}
-.ttl-label{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ttl-gold);height:max-content;padding-top:8px}
-.ttl-label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;will-change:transform,opacity;animation:ttl-ping 2.4s ease-out infinite}
-@keyframes ttl-ping{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.45);opacity:.45}}
-.ttl-benefits{border-bottom:1px solid var(--ttl-rule)}
-.ttl-benefits-text{font-size:clamp(22px,2.7vw,32px);line-height:1.3;letter-spacing:-.02em;max-width:820px}
-.ttl-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:80px;max-width:820px}
-.ttl-stat{position:relative;display:flex;flex-direction:column;gap:6px;padding-top:18px}
-.ttl-stat-rule{position:absolute;top:0;left:0;right:0;height:1px;background:var(--ttl-ink);opacity:.25;transform-origin:0 50%;transform:scaleX(0);transition:transform .7s cubic-bezier(.2,.8,.2,1)}
-[data-station="benefits"][data-active="true"] .ttl-stat-rule{transform:scaleX(1)}
-.ttl-stat b{font-size:clamp(40px,5vw,60px);font-weight:400;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
-.ttl-stat span:last-child{font-size:12.5px;color:var(--ttl-muted)}
-
-/* features */
-.ttl-feats{background:color-mix(in srgb,var(--ttl-page) 60%,var(--ttl-rule));}
-.ttl-feat-label{margin-bottom:24px}
-.ttl-feat-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:80px}
-.ttl-stage-col{position:relative}
-.ttl-stage{position:sticky;top:calc(50vh - 260px);height:520px;border-radius:14px;overflow:hidden;background:var(--ttl-paper);box-shadow:0 1px 0 var(--ttl-rule),0 40px 80px -50px rgba(16,41,45,.35);transition:background-color .45s}
-.ttl-stage[data-scene="1"]{background:var(--ttl-deep)}
-.ttl-stage-layer{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(16px) scale(.985);transition:none}
-.ttl-stage-layer[data-on]{opacity:1;visibility:visible;transform:none;transition:opacity .42s cubic-bezier(.2,.8,.2,1),transform .48s cubic-bezier(.2,.8,.2,1)}
-.ttl-stage-count{position:absolute;left:18px;bottom:14px;font-size:11.5px;letter-spacing:.06em;color:var(--ttl-muted);font-variant-numeric:tabular-nums;transition:color .6s}
-.ttl-stage[data-scene="1"] .ttl-stage-count{color:var(--ttl-deep-muted)}
-.ttl-stage-count b{color:var(--ttl-gold);font-weight:500}
-.ttl-feat-copy{display:flex;flex-direction:column}
-.ttl-feat{min-height:72vh;display:flex;flex-direction:column;justify-content:center;gap:12px;opacity:.35;transition:opacity .5s}
-.ttl-feat[data-on]{opacity:1}
-.ttl-feat-n{font-size:12px;color:var(--ttl-gold);letter-spacing:.08em}
-.ttl-feat-title{font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em;font-weight:400}
-.ttl-feat p{color:var(--ttl-muted);max-width:420px}
-.ttl-feat-inline{display:none}
-.ttl-scene{position:absolute;inset:0;display:grid;place-items:center;padding:28px}
-
-.ttl-setup-card{position:relative;width:min(400px,100%);padding:16px;border-radius:14px;background:var(--ttl-paper);border:1px solid var(--ttl-rule);box-shadow:0 24px 50px -30px rgba(16,41,45,.35)}
-.ttl-setup-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
-.ttl-setup-head span{display:flex;flex-direction:column}
-.ttl-setup-head b{font-weight:500;font-size:14px}
-.ttl-setup-head small{font-size:11.5px;color:var(--ttl-muted)}
-.ttl-setup-list{display:flex;flex-direction:column;gap:6px}
-.ttl-setup-list button{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border-radius:10px;border:1px solid var(--ttl-rule);font-size:13px;text-align:left;transition:border-color .35s,background-color .35s}
-.ttl-setup-list button[data-on]{border-color:color-mix(in srgb,var(--ttl-good) 35%,transparent);background:color-mix(in srgb,var(--ttl-good) 5%,var(--ttl-paper))}
-.ttl-setup-ic{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--ttl-page);color:var(--ttl-gold);flex:none}
-.ttl-tick{margin-left:auto;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ttl-rule);color:transparent;transition:background-color .3s,border-color .3s,color .3s,transform .45s cubic-bezier(.3,1.6,.5,1)}
-.ttl-setup-list button[data-on] .ttl-tick{background:var(--ttl-good);border-color:var(--ttl-good);color:#fff;transform:scale(1.08)}
-.ttl-setup-list button[data-last]{border-style:dashed}
-.ttl-setup-foot{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:11.5px;color:var(--ttl-muted);font-variant-numeric:tabular-nums}
-.ttl-meter{flex:1;height:4px;border-radius:2px;background:var(--ttl-page);overflow:hidden}
-.ttl-meter i{display:block;height:100%;background:var(--ttl-good);border-radius:2px;transition:width .5s cubic-bezier(.2,.8,.2,1)}
-.ttl-cursor{position:absolute;right:-30px;top:42%;transition:transform 1.1s cubic-bezier(.6,0,.2,1);pointer-events:none;filter:drop-shadow(0 4px 6px rgba(0,0,0,.2))}
-.ttl-cursor[data-at]{transform:translate(-80px,82px)}
-.ttl-cursor[data-click]{animation:ttl-click .35s .1s}
-@keyframes ttl-click{50%{scale:.8}}
-
-.ttl-scene-phone{overflow:hidden;color:var(--ttl-deep-ink)}
-.ttl-bokeh{position:absolute;inset:-20%;background:radial-gradient(closest-side at 18% 30%,color-mix(in srgb,var(--ttl-gold) 45%,transparent) 0,transparent 42%),radial-gradient(closest-side at 82% 22%,color-mix(in srgb,var(--ttl-lilac) 35%,transparent) 0,transparent 38%),radial-gradient(closest-side at 70% 80%,color-mix(in srgb,var(--ttl-gold) 26%,transparent) 0,transparent 44%),radial-gradient(closest-side at 30% 85%,rgba(255,255,255,.1) 0,transparent 30%);animation:ttl-drift 14s ease-in-out infinite alternate}
-@keyframes ttl-drift{to{transform:translate(4%,-3%) scale(1.06)}}
-.ttl-phone{position:relative;width:212px;height:420px;padding:9px;border-radius:38px;background:linear-gradient(150deg,#2b3134,#0c0e0f 60%);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 40px 70px -20px rgba(0,0,0,.65);transform:perspective(1100px) rotateY(-14deg) rotateX(6deg) rotateZ(4deg);transition:transform 1s cubic-bezier(.2,.8,.2,1)}
-.ttl-stage-layer[data-on] .ttl-phone,.ttl-feat[data-on] .ttl-phone{transform:perspective(1100px) rotateY(-8deg) rotateX(4deg) rotateZ(2deg)}
-.ttl-phone-screen{position:relative;height:100%;border-radius:30px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,var(--ttl-deep) 80%,#000),var(--ttl-deep));padding:16px 14px;display:flex;flex-direction:column;gap:8px}
-.ttl-phone-status{display:flex;justify-content:space-between;align-items:center;font-size:10px;opacity:.8;margin-bottom:6px}
-.ttl-phone-status i{width:46px;height:14px;border-radius:999px;background:#000;position:absolute;left:50%;top:10px;transform:translateX(-50%)}
-.ttl-phone-k{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ttl-deep-muted);margin-top:8px}
-.ttl-phone-bal{font-size:28px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.ttl-phone-chart{width:100%;height:48px}
-.ttl-phone-card{display:flex;flex-direction:column;padding:10px;border-radius:12px;background:rgba(255,255,255,.07);font-size:10.5px;color:var(--ttl-deep-muted)}
-.ttl-phone-card b{font-size:15px;color:var(--ttl-deep-ink);font-weight:500;font-variant-numeric:tabular-nums}
-.ttl-phone-btn{margin-top:auto;padding:11px;border-radius:12px;background:var(--ttl-gold);color:#fff;font-size:12px;font-weight:500;transition:transform .2s,filter .2s}
-.ttl-phone-btn:hover{filter:brightness(1.08)}
-.ttl-phone-btn:active{transform:scale(.97)}
-.ttl-phone-sheet{position:absolute;left:6px;right:6px;bottom:6px;padding:10px 14px 16px;border-radius:24px;background:var(--ttl-paper);color:var(--ttl-ink);display:flex;flex-direction:column;gap:10px;transform:translateY(110%);transition:transform .55s cubic-bezier(.2,.9,.2,1);box-shadow:0 -10px 30px rgba(0,0,0,.3)}
-.ttl-phone-sheet[data-open]{transform:none}
-.ttl-phone-grip{width:34px;height:4px;border-radius:2px;background:var(--ttl-rule);margin:0 auto 4px}
-.ttl-phone-sheet b{font-size:12.5px;font-weight:500}
-.ttl-phone-amt{font-size:22px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.ttl-phone-sheet button{padding:10px;border-radius:12px;background:var(--ttl-accent);color:var(--ttl-accent-ink);font-size:12px}
-.ttl-phone-sent{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:4px 0}
-.ttl-phone-sent small{font-size:11px;color:var(--ttl-muted)}
-.ttl-phone-sent button{align-self:stretch;margin-top:6px}
-.ttl-chipfloat{position:absolute;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:11.5px;color:var(--ttl-deep-ink);animation:ttl-bob 5s ease-in-out infinite;z-index:2}
-.ttl-chipfloat svg{color:var(--ttl-gold)}
-.ttl-chipfloat-a{left:6%;top:12%}
-.ttl-chipfloat-b{right:6%;bottom:16%;animation-delay:-2.5s}
-@keyframes ttl-bob{50%{transform:translateY(-8px)}}
-
-.ttl-range{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--ttl-gold) var(--ttl-fill,50%),var(--ttl-rule) var(--ttl-fill,50%));outline-offset:6px;cursor:pointer}
-.ttl-range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--ttl-paper);border:2px solid var(--ttl-gold);box-shadow:0 2px 6px rgba(0,0,0,.2);transition:transform .2s}
-.ttl-range::-webkit-slider-thumb:hover{transform:scale(1.15)}
-.ttl-range::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--ttl-paper);border:2px solid var(--ttl-gold)}
-.ttl-range-lg{height:6px;border-radius:3px}
-
-.ttl-rep-card{position:relative;width:min(420px,100%);padding:18px;border-radius:14px;background:var(--ttl-paper);border:1px solid var(--ttl-rule);box-shadow:0 30px 60px -36px rgba(16,41,45,.4);z-index:1}
-.ttl-rep-back{position:absolute;width:min(420px,80%);height:280px;transform:translate(46px,-34px) rotate(3deg);opacity:.6;z-index:0;box-shadow:none}
-.ttl-stage-layer[data-on] .ttl-rep-back{animation:ttl-fan .9s .1s cubic-bezier(.2,.8,.2,1) both}
-@keyframes ttl-fan{from{transform:translate(0,0) rotate(0)}}
-.ttl-rep-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
-.ttl-rep-head b{font-weight:500}
-.ttl-rep-total{font-size:28px;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:2px 0 14px}
-.ttl-rep-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
-.ttl-rep-row div{display:flex;flex-direction:column;gap:2px;padding:8px;border-radius:8px;border:1px solid var(--ttl-rule);font-size:11px;color:var(--ttl-muted)}
-.ttl-rep-row span{display:inline-flex;align-items:center;gap:5px}
-.ttl-rep-row i{width:7px;height:7px;border-radius:2px}
-.ttl-rep-row b{color:var(--ttl-ink);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
-
-/* coverage */
-.ttl-cov{border-top:1px solid var(--ttl-rule)}
-.ttl-cov-title{max-width:780px}
-.ttl-cov-items{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:56px;border-top:1px solid var(--ttl-rule)}
-.ttl-cov-item{display:flex;flex-direction:column;gap:2px;padding:22px 20px 22px 0;font-size:13px}
-.ttl-cov-item + .ttl-cov-item{padding-left:20px;border-left:1px solid var(--ttl-rule)}
-.ttl-cov-item b{font-weight:500;margin-top:14px}
-.ttl-cov-item small{color:var(--ttl-muted);font-size:12.5px}
-.ttl-cov-ic{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--ttl-rule);color:var(--ttl-gold);background:var(--ttl-paper)}
-.ttl-cov-calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:48px;margin-top:48px;padding:32px;border-radius:16px;background:var(--ttl-paper);border:1px solid var(--ttl-rule)}
-.ttl-cov-ctl{display:flex;flex-direction:column;gap:12px}
-.ttl-cov-dep{font-size:clamp(36px,4.6vw,52px);letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
-.ttl-cov-scale{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ttl-muted)}
-.ttl-cov-out{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.ttl-cov-out div{padding:12px;border-radius:10px;background:var(--ttl-page)}
-.ttl-cov-out dt{font-size:11px;color:var(--ttl-muted)}
-.ttl-cov-out dd{font-size:20px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.ttl-cov-out div[data-over] dd{color:var(--ttl-gold)}
-.ttl-dots-wrap{display:flex;flex-direction:column;justify-content:center;gap:14px}
-.ttl-dots{display:grid;grid-template-columns:repeat(50,1fr);gap:4px;align-content:center}
-.ttl-dots i{display:block;aspect-ratio:1;border-radius:50%;background:var(--ttl-page);border:1px solid var(--ttl-rule);transition:background-color .35s,border-color .35s,transform .35s}
-.ttl-dots i[data-on]{background:var(--ttl-accent);border-color:var(--ttl-accent);transform:scale(.86)}
-
-/* pricing */
-.ttl-price{background:var(--ttl-deep);color:var(--ttl-deep-ink);overflow:hidden}
-.ttl-price .ttl-label{color:var(--ttl-gold)}
-.ttl-price-glow{position:absolute;right:-20%;top:-30%;width:900px;height:900px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ttl-gold) 22%,transparent),transparent);pointer-events:none;animation:ttl-drift 16s ease-in-out infinite alternate}
-.ttl-price-big{font-size:clamp(44px,6vw,76px);font-weight:400;letter-spacing:-.045em;line-height:1;color:var(--ttl-deep-muted)}
-.ttl-price-big span{color:var(--ttl-deep-ink)}
-.ttl-price-intro{margin-top:56px;font-size:13px;color:var(--ttl-deep-muted)}
-.ttl-price-list{margin-top:16px;border-top:1px solid rgba(255,255,255,.12);max-width:820px}
-.ttl-price-list > li{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid rgba(255,255,255,.12);font-size:14.5px}
-.ttl-price-check{color:var(--ttl-gold);fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.ttl-price-check path{stroke-dasharray:26}
-.ttl-price-addon{flex-direction:column;align-items:stretch!important;gap:0!important}
-.ttl-price-addon button{display:flex;align-items:center;gap:14px;text-align:left}
-.ttl-price-addon p{padding:10px 0 2px 32px;color:var(--ttl-deep-muted);font-size:13.5px;max-width:620px}
-.ttl-plus{display:grid;place-items:center;flex:none;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
-.ttl-plus[data-open]{transform:rotate(135deg)}
-.ttl-price .ttl-plus{color:var(--ttl-gold)}
-.ttl-collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s cubic-bezier(.2,.8,.2,1)}
-.ttl-collapse[data-open]{grid-template-rows:1fr}
-.ttl-collapse > div{overflow:hidden;min-height:0}
-.ttl-compare{margin-top:40px;max-width:820px;padding:22px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1)}
-.ttl-compare-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;font-size:13px;color:var(--ttl-deep-muted)}
-.ttl-step{display:inline-flex;align-items:center;border:1px solid rgba(255,255,255,.18);border-radius:999px}
-.ttl-step button{width:32px;height:30px;font-size:16px;color:var(--ttl-deep-ink)}
-.ttl-step output{min-width:28px;text-align:center;color:var(--ttl-deep-ink);font-variant-numeric:tabular-nums}
-.ttl-cbar{display:grid;grid-template-columns:140px 1fr 110px;align-items:center;gap:14px;padding:6px 0;font-size:12.5px;color:var(--ttl-deep-muted)}
-.ttl-cbar i{display:block;height:10px;border-radius:5px;background:rgba(255,255,255,.22)}
-.ttl-cbar b{text-align:right;font-weight:400;color:var(--ttl-deep-ink);font-variant-numeric:tabular-nums}
-.ttl-cbar-us i{background:var(--ttl-gold)}
-.ttl-price .ttl-fine{color:var(--ttl-deep-muted);margin-top:10px}
-.ttl-price-note{margin-top:28px!important}
-
-/* faq */
-.ttl-faq-title{margin-bottom:48px}
-.ttl-faq-list{border-top:1px solid var(--ttl-rule);max-width:860px}
-.ttl-faq-list details{border-bottom:1px solid var(--ttl-rule)}
-.ttl-faq-list summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:20px;width:100%;padding:18px 0;text-align:left;font-size:15px;cursor:pointer;transition:color .2s}
-.ttl-faq-list summary::-webkit-details-marker{display:none}
-.ttl-faq-list summary:hover{color:var(--ttl-gold)}
-.ttl-faq-list details[open] .ttl-plus{transform:rotate(45deg);border-color:var(--ttl-ink)}
-.ttl-faq-list details::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}
-.ttl-faq-list details:not([open])::details-content{block-size:0}
-@media (prefers-reduced-motion:no-preference){.ttl-faq-list details::details-content{transition:block-size .3s ease-in-out,content-visibility .3s ease-in-out,display .3s ease-in-out;transition-behavior:allow-discrete}}
-.ttl-faq-list p{padding:0 48px 20px 0;color:var(--ttl-muted);max-width:700px}
-.ttl-faq-more{margin-top:20px}
-.ttl-faq-more a{text-decoration:underline;text-underline-offset:3px;color:var(--ttl-ink)}
-
-/* cta */
-.ttl-cta-sec{padding-top:40px;padding-bottom:40px}
-.ttl-cta{position:relative;overflow:hidden;border-radius:10px;min-height:360px;display:flex;align-items:center;background:linear-gradient(120deg,var(--ttl-glow-a),var(--ttl-glow-b) 55%,var(--ttl-glow-c));transform-origin:50% 100%}
-.ttl-blob{position:absolute;border-radius:50%;pointer-events:none;will-change:transform}
-.ttl-blob-a{width:560px;height:560px;left:-140px;top:-190px;background:radial-gradient(closest-side,var(--ttl-glow-a),transparent 72%)}
-.ttl-blob-b{width:500px;height:500px;right:-100px;bottom:-210px;background:radial-gradient(closest-side,var(--ttl-glow-b),transparent 72%)}
-.ttl-blob-c{width:340px;height:340px;right:26%;top:-100px;background:radial-gradient(closest-side,rgba(255,255,255,.5),transparent 72%)}
-.ttl-grain{position:absolute;inset:0;opacity:.35;mix-blend-mode:soft-light;background-image:repeating-radial-gradient(circle at 17% 32%,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),repeating-radial-gradient(circle at 73% 61%,rgba(255,255,255,.3) 0 1px,transparent 1px 4px);pointer-events:none}
-.ttl-cta-in{position:relative;padding:48px;max-width:640px;display:flex;flex-direction:column;gap:16px}
-.ttl-cta-in > p{color:color-mix(in srgb,var(--ttl-ink) 75%,transparent);max-width:420px}
-.ttl-cta-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
-.ttl-morph{position:relative;display:flex;align-items:center;height:48px;width:156px;border-radius:999px;background:var(--ttl-accent);color:var(--ttl-accent-ink);transition:width .6s cubic-bezier(.7,0,.2,1),background-color .45s,box-shadow .3s;overflow:hidden}
-.ttl-morph[data-open]{width:min(380px,calc(100vw - 96px));background:var(--ttl-paper);box-shadow:0 0 0 1px var(--ttl-rule),0 16px 32px -20px rgba(16,41,45,.5)}
-.ttl-morph[data-bad]{box-shadow:0 0 0 2px #b3412e;animation:ttl-shake .4s}
-@keyframes ttl-shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
-.ttl-morph input{position:absolute;left:0;top:0;bottom:0;width:calc(100% - 52px);padding:0 0 0 20px;border:0;outline:0;background:none;color:var(--ttl-ink);font-size:14px;opacity:0;pointer-events:none;transition:opacity .3s}
-.ttl-morph[data-open] input{opacity:1;pointer-events:auto;transition-delay:.3s}
-.ttl-morph button{position:absolute;right:0;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:500;transition:left .6s cubic-bezier(.7,0,.2,1)}
-.ttl-morph[data-open] button{left:calc(100% - 46px);right:4px;top:4px;bottom:4px;border-radius:50%;background:var(--ttl-accent);color:var(--ttl-accent-ink)}
-.ttl-morph-label{transition:opacity .2s}
-.ttl-morph[data-open] .ttl-morph-label{opacity:0;position:absolute;pointer-events:none}
-.ttl-morph-go{display:grid;place-items:center}
-.ttl-morph:not([data-open]) .ttl-morph-go{display:none}
-.ttl-spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:ttl-rot .7s linear infinite}
-@keyframes ttl-rot{to{transform:rotate(360deg)}}
-.ttl-cta-done{display:flex;align-items:center;gap:10px;font-weight:500;margin-top:12px}
-.ttl-btn-glass{height:48px}
-
-.ttl-op-sec{padding-top:40px;padding-bottom:120px}
-.ttl-op{position:relative;display:grid;grid-template-columns:1fr 340px;align-items:center;gap:40px;min-height:340px;padding:48px;border-radius:10px;background:var(--ttl-deep);color:var(--ttl-deep-ink);overflow:hidden}
-.ttl-op .ttl-h2{font-size:clamp(26px,3.2vw,36px)}
-.ttl-op-copy{display:flex;flex-direction:column;gap:16px;max-width:500px}
-.ttl-op-copy p{color:var(--ttl-deep-muted)}
-.ttl-link-arrow{display:inline-flex;align-items:center;gap:8px;font-size:14px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:color-mix(in srgb,var(--ttl-deep-ink) 35%,transparent)}
-.ttl-link-arrow svg{transition:transform .3s}
-.ttl-link-arrow:hover svg{transform:translateX(4px)}
-.ttl-op-art{display:grid;place-items:center}
-.ttl-dial{width:300px;height:300px}
-
-/* resources */
-.ttl-res{padding-top:40px}
-.ttl-res-title{font-size:clamp(24px,2.8vw,34px);max-width:760px;margin-bottom:40px}
-.ttl-res-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.ttl-res-card{display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--ttl-deep);color:var(--ttl-deep-ink);transition:translate .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s}
-.ttl-res-card:hover{translate:0 -6px;box-shadow:0 30px 50px -30px rgba(16,41,45,.6)}
-.ttl-res-thumb{height:170px;overflow:hidden;background:var(--ttl-paper);position:relative}
-.ttl-art{position:absolute;inset:0;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
-.ttl-res-card:hover .ttl-art{transform:scale(1.06)}
-.ttl-art-dash{background:linear-gradient(160deg,var(--ttl-page),var(--ttl-paper));padding:18px 0 0 18px}
-.ttl-art-win{position:relative;height:100%;border-radius:8px 0 0 0;background:var(--ttl-paper);border:1px solid var(--ttl-rule);box-shadow:0 10px 30px -20px rgba(0,0,0,.3);padding:10px 10px 10px 60px}
-.ttl-art-win > i{position:absolute;top:8px;width:6px;height:6px;border-radius:50%;background:var(--ttl-rule)}
-.ttl-art-win > i:nth-child(1){left:8px}
-.ttl-art-win > i:nth-child(2){left:17px}
-.ttl-art-win > i:nth-child(3){left:26px}
-.ttl-art-side{position:absolute;left:0;top:20px;bottom:0;width:50px;border-right:1px solid var(--ttl-rule);background:repeating-linear-gradient(180deg,transparent 0 10px,var(--ttl-page) 10px 16px)}
-.ttl-art-win b{display:block;font-size:15px;font-weight:400;letter-spacing:-.02em;margin:14px 0 10px;color:var(--ttl-ink)}
-.ttl-art-bars{display:flex;gap:2px;height:7px}
-.ttl-art-bars em:nth-child(1){background:var(--ttl-accent)}
-.ttl-art-bars em:nth-child(2){background:var(--ttl-gold)}
-.ttl-art-bars em:nth-child(3){background:var(--ttl-chart-c)}
-.ttl-art-bars em{display:block;border-radius:2px}
-.ttl-art-rows{display:block;height:60px;margin-top:12px;background:repeating-linear-gradient(180deg,var(--ttl-rule) 0 1px,transparent 1px 14px)}
-.ttl-art-report{background:var(--ttl-page);display:grid;place-items:center}
-.ttl-art-paper{width:150px;height:200px;margin-top:40px;padding:14px;background:var(--ttl-paper);box-shadow:0 10px 30px -14px rgba(0,0,0,.35);transform:rotate(-4deg);display:flex;flex-direction:column;gap:8px;color:var(--ttl-ink)}
-.ttl-art-paper small{font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--ttl-gold)}
-.ttl-art-paper b{font-size:13px;font-weight:500;line-height:1.1;letter-spacing:-.02em;text-transform:uppercase}
-.ttl-art-paper svg{width:120px;height:60px;margin-top:auto}
-.ttl-art-chart{background:var(--ttl-paper);padding:16px}
-.ttl-art-chart svg{width:100%;height:100%}
-.ttl-res-cap{display:flex;flex-direction:column;justify-content:space-between;gap:28px;padding:16px;flex:1}
-.ttl-res-cap b{font-weight:400;font-size:14px;line-height:1.35}
-.ttl-res-cap span{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ttl-deep-muted)}
-.ttl-res-cap span svg{transition:transform .3s}
-.ttl-res-card:hover .ttl-res-cap span svg{transform:translateX(4px);color:var(--ttl-gold)}
-
-/* footer */
-.ttl-foot{position:relative;padding:80px 0 0;border-top:1px solid var(--ttl-rule);overflow:hidden}
-.ttl-foot-grid{display:grid;grid-template-columns:1.3fr repeat(5,1fr);gap:24px;align-items:start}
-.ttl-foot-col{display:flex;flex-direction:column;gap:8px;font-size:13px}
-.ttl-foot-col b{font-weight:500;margin-bottom:6px}
-.ttl-foot-col a{color:var(--ttl-muted);transition:color .2s;width:max-content}
-.ttl-foot-col a:hover{color:var(--ttl-ink)}
-.ttl-foot-bar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:64px;padding:18px 0;border-top:1px solid var(--ttl-rule);border-bottom:1px solid var(--ttl-rule);font-size:12px;color:var(--ttl-muted)}
-.ttl-foot-legal-links{display:flex;flex-wrap:wrap;gap:16px}
-.ttl-foot-legal-links a:hover{color:var(--ttl-ink)}
-.ttl-social{display:flex;gap:8px}
-.ttl-social a{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink);transition:background-color .2s,color .2s}
-.ttl-social a:hover{background:var(--ttl-ink);color:var(--ttl-page)}
-.ttl-legal{font-size:11px;line-height:1.6;color:var(--ttl-muted);margin-top:18px;max-width:980px}
-.ttl-bigmark{display:flex;justify-content:center;margin-top:40px;font-size:clamp(42px,12.8vw,210px);line-height:1.05;letter-spacing:-.05em;font-weight:500;color:transparent;-webkit-text-stroke:1px color-mix(in srgb,var(--ttl-ink) 22%,transparent);overflow:hidden;padding:.08em 0 .18em;user-select:none}
-.ttl-bigmark span{display:inline-block;background:linear-gradient(180deg,color-mix(in srgb,var(--ttl-gold) 30%,transparent),transparent 85%);-webkit-background-clip:text;background-clip:text}
-
-/* narrow */
-@media (max-width:1080px){
-.ttl-float{right:-8px}
-.ttl-float-2{left:-8px}
-.ttl-foot-grid{grid-template-columns:repeat(3,1fr)}
-.ttl-foot-grid > .ttl-brand{grid-column:1 / -1}
-}
-@media (max-width:900px){
-.ttl-nav-links{display:none}
-.ttl-burger{display:grid}
-.ttl-hide-sm{display:none}
-.ttl-sheet{display:flex;flex-direction:column;position:absolute;left:12px;right:12px;top:calc(100% + 4px);padding:8px;border-radius:16px;background:var(--ttl-paper);border:1px solid var(--ttl-rule);box-shadow:0 30px 60px -30px rgba(16,41,45,.4);opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .25s,transform .35s cubic-bezier(.2,.8,.2,1),visibility .25s}
-.ttl-sheet[data-open]{opacity:1;visibility:visible;transform:none}
-.ttl-sheet a{display:flex;justify-content:space-between;align-items:center;padding:14px 12px;border-radius:10px;font-size:15px}
-.ttl-sheet a:hover{background:var(--ttl-page)}
-.ttl-split{grid-template-columns:1fr;gap:20px}
-.ttl-sec{padding:84px 0}
-.ttl-floats{position:relative;inset:auto;display:flex;justify-content:center;flex-wrap:wrap;margin-top:18px;gap:10px}
-.ttl-float,.ttl-float-2{position:relative;inset:auto}
-.ttl-feat-grid{grid-template-columns:1fr;gap:0}
-.ttl-stage-col{display:none}
-.ttl-feat{min-height:0;opacity:1;padding:24px 0 48px}
-.ttl-feat-inline{display:block;position:relative;height:420px;border-radius:14px;overflow:hidden;background:var(--ttl-paper);margin-bottom:12px}
-.ttl-feat[data-feat="1"] .ttl-feat-inline{background:var(--ttl-deep)}
-.ttl-cov-items{grid-template-columns:repeat(2,1fr)}
-.ttl-cov-item:nth-child(3){padding-left:0;border-left:0}
-.ttl-cov-calc{grid-template-columns:1fr;gap:28px;padding:22px}
-.ttl-op{grid-template-columns:1fr;padding:32px}
-.ttl-op-art{order:-1}
-.ttl-res-grid{grid-template-columns:repeat(2,1fr)}
-}
-@media (max-width:720px){
-.ttl-dash{grid-template-columns:1fr;height:auto;min-height:540px}
-.ttl-side{display:none}
-.ttl-main{padding:14px}
-.ttl-tabs-sm{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px;padding:3px;border-radius:9px;background:var(--ttl-page);border:1px solid var(--ttl-rule)}
-.ttl-tabs-sm button{flex:1 1 auto;padding:6px 8px;border-radius:6px;font-size:11.5px;color:var(--ttl-muted);white-space:nowrap}
-.ttl-tabs-sm button[aria-selected="true"]{background:var(--ttl-paper);color:var(--ttl-ink);box-shadow:0 1px 2px rgba(16,41,45,.12)}
-.ttl-ov-head{flex-direction:column;gap:12px}
-.ttl-spark{max-width:none;width:100%;align-items:stretch}
-.ttl-spark .ttl-seg{align-self:flex-start}
-.ttl-accs{grid-template-columns:1fr}
-.ttl-acc{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 12px}
-.ttl-acc-top{flex:1}
-.ttl-acc-kind{width:100%}
-.ttl-pick{grid-template-columns:1fr}
-.ttl-swap{margin:0 auto;transform:rotate(90deg)}
-.ttl-ledger li{grid-template-columns:52px 1fr auto;font-size:12px}
-.ttl-led-status{display:none}
-.ttl-stats{grid-template-columns:1fr;gap:28px;margin-top:56px}
-.ttl-cov-items{grid-template-columns:1fr}
-.ttl-cov-item + .ttl-cov-item{padding-left:0;border-left:0;border-top:1px solid var(--ttl-rule)}
-.ttl-cov-out{grid-template-columns:1fr 1fr}
-.ttl-dots{grid-template-columns:repeat(25,1fr);gap:3px}
-.ttl-cta-in{padding:28px}
-.ttl-op{padding:24px}
-.ttl-dial{width:240px;height:240px}
-.ttl-res-grid{grid-template-columns:1fr}
-.ttl-cbar{grid-template-columns:96px 1fr 88px;gap:8px}
-.ttl-foot-grid{grid-template-columns:1fr 1fr}
-.ttl-foot-bar{flex-direction:column;align-items:flex-start}
-.ttl-flow{width:min(300px,calc(100vw - 48px))}
-.ttl-device-wrap{padding:0 12px;margin-top:44px}
-.ttl-device-bezel{padding:6px;border-radius:16px}
-.ttl-detail-grid,.ttl-act-cols,.ttl-exec-grid,.ttl-conn-grid{grid-template-columns:1fr}
-.ttl-cases-toolbar{flex-wrap:wrap}
-}
-
-/* paired backend console styles */
-.ttl-recent-links{display:inline-flex;gap:12px;align-items:center}
-.ttl-conn-wrap{margin-top:8px}
-.ttl-conn-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11.5px;padding:6px 0}
-.ttl-conn-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ttl-page);border:1px solid var(--ttl-rule);color:var(--ttl-muted);font-weight:500}
-.ttl-conn-badge i{width:6px;height:6px;border-radius:50%;background:var(--ttl-gold)}
-.ttl-conn-badge[data-live]{background:color-mix(in srgb,var(--ttl-good) 12%,transparent);border-color:color-mix(in srgb,var(--ttl-good) 30%,transparent);color:var(--ttl-good)}
-.ttl-conn-badge[data-live] i{background:var(--ttl-good)}
-.ttl-role-pick{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--ttl-muted)}
-.ttl-role-pick select,.ttl-cases-toolbar select,.ttl-act-cols select,.ttl-conn-grid select{font:inherit;font-size:11.5px;padding:4px 8px;border-radius:7px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);color:var(--ttl-ink)}
-.ttl-conn-btn{padding:4px 10px;border-radius:7px;border:1px solid var(--ttl-rule);font-size:11.5px;color:var(--ttl-ink);background:var(--ttl-page)}
-.ttl-conn-btn:hover{background:var(--ttl-paper)}
-.ttl-conn-panel{margin-top:6px;padding:12px;border-radius:10px;border:1px solid var(--ttl-rule);background:var(--ttl-page);display:flex;flex-direction:column;gap:10px}
-.ttl-conn-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.ttl-conn-grid label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--ttl-muted)}
-.ttl-conn-grid input{padding:6px 8px;border-radius:7px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);font-size:12px;color:var(--ttl-ink)}
-.ttl-conn-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.ttl-conn-actions small{font-size:11px;color:var(--ttl-muted)}
-
-.ttl-cases-wrap{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
-.ttl-cases-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.ttl-muted-sm{font-size:12px;color:var(--ttl-muted)}
-.ttl-cases-toolbar{display:flex;gap:8px;align-items:center}
-.ttl-sr-field{flex:1;min-width:140px}
-.ttl-sr-field input{width:100%}
-.ttl-cases-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding-right:2px}
-.ttl-case-table{width:100%;border-collapse:collapse;font-size:12px}
-.ttl-case-table th{text-align:left;font-size:11px;font-weight:500;color:var(--ttl-muted);text-transform:uppercase;letter-spacing:.05em;padding:7px 8px;border-bottom:1px solid var(--ttl-rule);position:sticky;top:0;background:var(--ttl-paper)}
-.ttl-case-table td{padding:9px 8px;border-bottom:1px solid var(--ttl-rule);vertical-align:middle}
-.ttl-case-table td b{display:block;font-weight:500}
-.ttl-case-table td small{display:block;font-size:11px;color:var(--ttl-muted)}
-.ttl-risk-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:500;background:var(--ttl-page);color:var(--ttl-muted)}
-.ttl-risk-pill[data-level="LOW"]{background:color-mix(in srgb,var(--ttl-good) 12%,transparent);color:var(--ttl-good)}
-.ttl-risk-pill[data-level="MEDIUM"]{background:color-mix(in srgb,var(--ttl-gold) 15%,transparent);color:var(--ttl-gold)}
-.ttl-risk-pill[data-level="HIGH"],.ttl-risk-pill[data-level="CRITICAL"]{background:rgba(179,65,46,.12);color:#9f3220}
-
-.ttl-detail-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--ttl-rule)}
-.ttl-detail-title{display:flex;flex-direction:column;margin-right:auto}
-.ttl-detail-title b{font-size:13.5px;font-weight:600}
-.ttl-detail-title span{font-size:11px;color:var(--ttl-muted)}
-.ttl-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.ttl-detail-box{padding:12px;border-radius:10px;border:1px solid var(--ttl-rule);background:var(--ttl-page);display:flex;flex-direction:column;gap:8px}
-.ttl-risk-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ttl-risk-head b{font-size:20px;font-weight:500;letter-spacing:-.02em}
-.ttl-factor-list{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--ttl-rule);padding-top:8px}
-.ttl-factor-list li{display:flex;justify-content:space-between;gap:8px;font-size:11.5px}
-.ttl-factor-list b[data-dir="INCREASES_RISK"]{color:#9f3220}
-.ttl-factor-list b[data-dir="REDUCES_RISK"]{color:var(--ttl-good)}
-.ttl-mini-dl{display:flex;flex-direction:column;gap:6px}
-.ttl-mini-dl div{display:flex;justify-content:space-between;gap:10px;font-size:12px;border-bottom:1px solid var(--ttl-rule);padding-bottom:4px}
-.ttl-mini-dl dt{color:var(--ttl-muted)}
-.ttl-mini-dl dd{font-weight:500;text-align:right}
-
-.ttl-actions-stack{display:flex;flex-direction:column;gap:10px}
-.ttl-act-card{padding:10px 12px;border-radius:10px;border:1px solid var(--ttl-rule);background:var(--ttl-page);display:flex;flex-direction:column;gap:7px}
-.ttl-act-card > label,.ttl-act-title{font-size:11.5px;font-weight:500;color:var(--ttl-ink)}
-.ttl-act-row{display:flex;gap:8px;align-items:center}
-.ttl-act-row input{flex:1}
-.ttl-act-cols{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.ttl-act-cols label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--ttl-muted)}
-.ttl-ok-banner,.ttl-warn-banner,.ttl-err-banner{padding:8px 10px;border-radius:8px;font-size:12px}
-.ttl-ok-banner{background:color-mix(in srgb,var(--ttl-good) 12%,transparent);color:var(--ttl-good)}
-.ttl-warn-banner{background:color-mix(in srgb,var(--ttl-gold) 15%,transparent);color:var(--ttl-ink)}
-.ttl-err-banner{background:rgba(179,65,46,.12);color:#9f3220}
-.ttl-act-card input[aria-invalid="true"]{border-color:#9f3220;background:rgba(179,65,46,.05)}
-
-.ttl-trail-list,.ttl-fu-list{display:flex;flex-direction:column;gap:8px}
-.ttl-trail-row,.ttl-fu-list li{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 10px;border-radius:9px;border:1px solid var(--ttl-rule);background:var(--ttl-page);font-size:12px}
-.ttl-trail-row > div,.ttl-fu-list li > div{flex:1;display:flex;flex-direction:column;gap:2px}
-.ttl-trail-row small,.ttl-fu-list small{font-size:11px;color:var(--ttl-muted)}
-.ttl-trail-tag{padding:2px 7px;border-radius:6px;background:var(--ttl-paper);border:1px solid var(--ttl-rule);font-size:10.5px;color:var(--ttl-muted);white-space:nowrap}
-.ttl-exec-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.ttl-exec-card{padding:10px;border-radius:9px;border:1px solid var(--ttl-rule);background:var(--ttl-page);display:flex;flex-direction:column;gap:3px}
-.ttl-exec-card span{font-size:11px;color:var(--ttl-muted)}
-.ttl-exec-card b{font-size:18px;font-weight:500}
-
-/* 3D walk-in corridor & waypoint rail */
-.ttl-walk-cue{margin-top:26px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid var(--ttl-rule);background:color-mix(in srgb,var(--ttl-paper) 75%,transparent);font-size:12.5px;color:var(--ttl-muted);transition:border-color .2s,color .2s,transform .2s}
-.ttl-walk-cue:hover{border-color:var(--ttl-ink);color:var(--ttl-ink);transform:translateY(2px)}
-.ttl-feat-btn{display:flex;align-items:baseline;gap:10px;text-align:left;width:100%}
-.ttl-corridor-grid{display:none}
-.ttl-rail{position:fixed;right:18px;top:calc(50% + 24px);transform:translateY(-50%);z-index:45;display:flex;flex-direction:column;gap:7px;padding:10px 6px;border-radius:999px;background:color-mix(in srgb,var(--ttl-paper) 94%,var(--ttl-page));border:1px solid var(--ttl-rule);box-shadow:0 12px 28px -18px rgba(16,41,45,.35)}
-.ttl-rail-btn{position:relative;width:20px;height:18px;display:grid;place-items:center}
-.ttl-rail-btn i{display:block;width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--ttl-muted) 45%,transparent);transition:transform .25s,background-color .25s,box-shadow .25s}
-.ttl-rail-btn:hover i,.ttl-rail-btn:focus-visible i{background:var(--ttl-ink);transform:scale(1.3)}
-.ttl-rail-btn[data-on] i{width:8px;height:8px;background:var(--ttl-gold);transform:scale(1.2);box-shadow:0 0 0 3px color-mix(in srgb,var(--ttl-gold) 24%,transparent)}
-.ttl-rail-tip{position:absolute;right:calc(100% + 10px);white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--ttl-ink);color:var(--ttl-paper);font-size:11px;font-weight:500;opacity:0;pointer-events:none;transform:translateX(6px);transition:opacity .2s,transform .2s}
-.ttl-rail-btn:hover .ttl-rail-tip,.ttl-rail-btn:focus-visible .ttl-rail-tip,.ttl-rail-btn[data-on]:focus-visible .ttl-rail-tip{opacity:1;transform:none}
-
-.ttl-foot-legal-links button,.ttl-foot-legal-links a{color:var(--ttl-muted);transition:color .2s}
-.ttl-foot-legal-links button:hover,.ttl-foot-legal-links a:hover{color:var(--ttl-ink)}
-.ttl-social button,.ttl-social a{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink);transition:background-color .2s,color .2s}
-.ttl-social button:hover,.ttl-social a:hover{background:var(--ttl-ink);color:var(--ttl-page)}
-.ttl-res-card{text-align:left;width:100%}
-dialog.ttl-brief-dialog{margin:auto;padding:0;border:1px solid var(--ttl-rule);border-radius:18px;background:var(--ttl-paper);color:var(--ttl-ink);width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 48px);box-shadow:0 36px 80px -24px rgba(12,47,53,.42)}
-dialog.ttl-brief-dialog:modal{overscroll-behavior:contain}
-dialog.ttl-brief-dialog::backdrop{background:rgba(12,47,53,.48);backdrop-filter:blur(4px);overflow:hidden;overscroll-behavior:contain}
-.ttl-brief-box{padding:26px;display:grid;gap:14px}
-.ttl-brief-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ttl-brief-tag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ttl-gold)}
-.ttl-brief-close{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--ttl-rule);color:var(--ttl-ink)}
-.ttl-brief-close:hover{background:var(--ttl-page)}
-.ttl-brief-title{font-size:22px;line-height:1.2;letter-spacing:-.02em;font-weight:500}
-.ttl-brief-body{font-size:14px;line-height:1.6;color:var(--ttl-muted)}
-.ttl-brief-list{display:grid;gap:8px;padding:12px 14px;border-radius:12px;background:var(--ttl-page);border:1px solid var(--ttl-rule)}
-.ttl-brief-list li{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ttl-ink)}
-.ttl-brief-list svg{flex:none;margin-top:3px;color:var(--ttl-good)}
-.ttl-brief-actions{display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
-
-@media (min-width:900px){
-.ttl-root[data-corridor="on"] .ttl-corridor-viewport{position:relative;width:100%;height:calc(100dvh - 64px);overflow:hidden;perspective:1200px}
-.ttl-root[data-corridor="on"] .ttl-corridor-grid{display:block;position:absolute;left:-14%;right:-14%;bottom:-14%;height:64%;background-image:linear-gradient(var(--ttl-rule) 1px,transparent 1px),linear-gradient(90deg,var(--ttl-rule) 1px,transparent 1px);background-size:64px 64px;transform:perspective(620px) rotateX(68deg);transform-origin:50% 100%;opacity:.42;will-change:transform;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 55%);mask-image:linear-gradient(180deg,transparent 0%,#000 55%)}
-.ttl-root[data-corridor="on"] .ttl-corridor-stage{position:relative;width:100%;height:100%;transform-style:preserve-3d}
-.ttl-root[data-corridor="on"] .ttl-corridor-station{position:absolute;inset:0;padding:16px 68px 16px 24px;display:flex;align-items:center;justify-content:center;backface-visibility:hidden;contain:layout style}
-.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]),.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) *{pointer-events:none!important}
-.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-bokeh,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-chipfloat,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-label::before,.ttl-root[data-corridor="on"] .ttl-corridor-station:not([data-active="true"]) .ttl-price-glow{animation-play-state:paused!important}
-.ttl-root[data-corridor="on"] .ttl-price-check path{transition:stroke-dashoffset .55s ease-out}
-.ttl-root[data-corridor="on"] .ttl-corridor-station[data-station="pricing"][data-active="true"] .ttl-price-check path{stroke-dashoffset:0}
-.ttl-root[data-corridor="on"] .ttl-hero,.ttl-hero{isolation:isolate}
-.ttl-hero-glow{z-index:0!important;top:90px!important;opacity:.42!important}
-.ttl-hero-grid{z-index:0!important}
-.ttl-hero-inner{position:relative;z-index:2}
-.ttl-root[data-corridor="on"] .ttl-hero-inner{display:flex;align-items:center;justify-content:center}
-.ttl-root[data-corridor="on"] .ttl-station-inner{width:100%;max-height:100%;overflow:visible}
-.ttl-root[data-corridor="on"] .ttl-device-wrap{margin:0 auto;padding:24px 28px 18px}
-.ttl-root[data-corridor="on"] .ttl-float{right:12px;top:0}
-.ttl-root[data-corridor="on"] .ttl-float.ttl-float-2{left:4px;top:auto;right:auto;bottom:-4px}
-.ttl-root[data-corridor="on"] .ttl-benefits{border-bottom:0}
-.ttl-root[data-corridor="on"] .ttl-stats{margin-top:44px}
-.ttl-root[data-corridor="on"] .ttl-feats{border-radius:0}
-.ttl-root[data-corridor="on"] .ttl-feat-label{margin-bottom:14px}
-.ttl-root[data-corridor="on"] .ttl-feat-grid{gap:48px;align-items:center}
-.ttl-root[data-corridor="on"] .ttl-stage{position:relative;top:auto;height:min(490px,calc(100dvh - 175px))}
-.ttl-root[data-corridor="on"] .ttl-feat-copy{display:flex;flex-direction:column;gap:18px;justify-content:center}
-.ttl-root[data-corridor="on"] .ttl-feat-panels{display:grid;perspective:900px}
-.ttl-root[data-corridor="on"] .ttl-feat{grid-area:1 / 1;min-height:0;padding:28px;border-radius:16px;background:var(--ttl-paper);border:1px solid var(--ttl-rule)}
-.ttl-root[data-corridor="on"] .ttl-feat:not([data-on]){opacity:0;visibility:hidden;pointer-events:none;transform:translateZ(48px) scale(1.02);transition:none}
-.ttl-root[data-corridor="on"] .ttl-feat[data-on]{opacity:1;visibility:visible;pointer-events:auto;transform:none;z-index:1;transition:opacity .38s cubic-bezier(.2,.8,.2,1),transform .44s cubic-bezier(.2,.8,.2,1)}
-.ttl-feat-steps{display:none}
-.ttl-root[data-corridor="on"] .ttl-feat-steps{display:inline-flex;align-items:center;gap:8px;align-self:flex-start}
-.ttl-root[data-corridor="on"] .ttl-feat-step{padding:5px 12px;border-radius:999px;border:1px solid var(--ttl-rule);background:var(--ttl-paper);font-size:12px;font-variant-numeric:tabular-nums;color:var(--ttl-muted);transition:border-color .2s,color .2s,background-color .2s}
-.ttl-root[data-corridor="on"] .ttl-feat-step:hover{color:var(--ttl-ink);border-color:var(--ttl-ink)}
-.ttl-root[data-corridor="on"] .ttl-feat-step[data-on]{background:var(--ttl-accent);border-color:var(--ttl-accent);color:var(--ttl-accent-ink)}
-.ttl-root[data-corridor="on"] .ttl-sec{padding-top:16px;padding-bottom:16px}
-.ttl-root[data-corridor="on"] .ttl-cov{border-top:0}
-.ttl-root[data-corridor="on"] .ttl-previews-sec .ttl-wrap{gap:.65rem!important}
-.ttl-root[data-corridor="on"] .ttl-previews-sec section,.ttl-root[data-corridor="on"] .ttl-previews-sec article{padding:.9rem 1.15rem!important;gap:.65rem!important}
-.ttl-root[data-corridor="on"] .ttl-previews-sec h3{font-size:1.05rem!important}
-.ttl-root[data-corridor="on"] .ttl-previews-sec p{font-size:.8rem!important;line-height:1.4!important}
-.ttl-root[data-corridor="on"] .ttl-dots i{transition:none!important}
-.ttl-root[data-corridor="on"] .ttl-cov-items{margin-top:24px}
-.ttl-root[data-corridor="on"] .ttl-cov-calc{margin-top:22px;padding:24px;gap:32px}
-.ttl-root[data-corridor="on"] .ttl-price-intro{margin-top:20px}
-.ttl-root[data-corridor="on"] .ttl-price-list > li{padding:11px 0}
-.ttl-root[data-corridor="on"] .ttl-compare{margin-top:18px;padding:16px}
-.ttl-root[data-corridor="on"] .ttl-price-note{margin-top:14px!important}
-.ttl-root[data-corridor="on"] .ttl-faq-title{margin-bottom:20px}
-.ttl-root[data-corridor="on"] .ttl-faq-list summary{padding:12px 0;font-size:14px}
-.ttl-root[data-corridor="on"] .ttl-faq-list p{padding:0 36px 12px 0;font-size:13.5px}
-.ttl-root[data-corridor="on"] .ttl-op-sec,.ttl-root[data-corridor="on"] .ttl-cta-sec,.ttl-root[data-corridor="on"] .ttl-res{padding-top:16px;padding-bottom:16px}
-.ttl-root[data-corridor="on"] .ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}
-.ttl-root[data-corridor="on"] .ttl-foot-bar{margin-top:22px;padding:12px 0}
-.ttl-root[data-corridor="on"] .ttl-bigmark{margin-top:14px;font-size:clamp(38px,10.5vw,152px);padding:.04em 0 .12em}
-}
-
-@media (min-width:900px) and (max-height:820px){
-.ttl-root[data-corridor="on"] .ttl-dash{height:min(545px,calc(100dvh - 150px))}
-.ttl-root[data-corridor="on"] .ttl-h2{font-size:clamp(26px,3.6vw,42px)}
-.ttl-root[data-corridor="on"] .ttl-cov-item{padding:14px 16px 14px 0}
-.ttl-root[data-corridor="on"] .ttl-cov-calc{padding:20px;gap:24px}
-.ttl-root[data-corridor="on"] .ttl-price-big{font-size:clamp(34px,4.8vw,54px)}
-.ttl-root[data-corridor="on"] .ttl-price-list > li{padding:9px 0;font-size:13.5px}
-.ttl-root[data-corridor="on"] .ttl-faq-list summary{padding:10px 0;font-size:13.5px}
-.ttl-root[data-corridor="on"] .ttl-res-title{margin-bottom:20px}
-.ttl-root[data-corridor="on"] .ttl-foot-bar{margin-top:14px}
-.ttl-root[data-corridor="on"] .ttl-bigmark{margin-top:8px;font-size:clamp(32px,8.5vw,112px)}
-}
-
-@media (max-width:899px),(prefers-reduced-motion:reduce){
-.ttl-rail,.ttl-corridor-grid,.ttl-walk-cue,.ttl-feat-steps{display:none!important}
-.ttl-corridor-viewport{height:auto!important;overflow:visible!important;perspective:none!important}
-.ttl-corridor-station{position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;filter:none!important;pointer-events:auto!important;display:block!important}
-.ttl-feat-panels{display:flex!important;flex-direction:column;perspective:none!important}
-.ttl-feat{opacity:1!important;visibility:visible!important;pointer-events:auto!important;transform:none!important;background:transparent!important;border:0!important}
-.ttl-hero{padding:44px 0 24px!important}
-.ttl-console-sec{padding:8px 0 56px!important}
-.ttl-console-sec .ttl-device-wrap{margin-top:0!important}
-}
-
-@media (prefers-reduced-motion:reduce){
-.ttl-flow-arrow path:first-child,.ttl-live i,.ttl-label::before,.ttl-view,.ttl-recent-row,.ttl-ledger li,.ttl-done-ic,.ttl-route-line path,.ttl-flow{animation:none}
-.ttl-btn,.ttl-acc,.ttl-stage-layer,.ttl-feat,.ttl-prod-panel,.ttl-sheet,.ttl-rail-btn i,.ttl-rail-tip{transition:none}
-.ttl-bigmark span{transform:none!important}
-}
-
-/* Unified merged opening stage (preview only when data-merged-hero="true") */
-.ttl-corridor-station.ttl-hero--merged{padding:14px 68px 14px 24px!important;align-items:flex-start!important}
-.ttl-merged-stage{max-width:1120px!important;display:grid;gap:10px;container:merged-hero / inline-size}
-.ttl-merged-masthead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;padding-bottom:4px}
-.ttl-merged-copy{display:grid;gap:4px;justify-items:start;text-align:left;min-width:0}
-.ttl-merged-kicker{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--ttl-muted);font-variant-numeric:tabular-nums}
-.ttl-merged-dot{width:6px;height:6px;border-radius:50%;background:var(--ttl-good)}
-.ttl-h1--merged{font-size:clamp(1.35rem,.98rem + 1.15vw,1.88rem)!important;line-height:1.1!important;letter-spacing:-.035em!important;font-weight:400!important;text-align:left!important;text-wrap:balance;max-inline-size:38ch}
-.ttl-hero-text--merged{margin-top:0!important;max-width:68ch!important;font-size:.875rem!important;line-height:1.38!important;text-wrap:pretty;text-align:left}
-.ttl-merged-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;padding-bottom:2px}
-.ttl-walk-cue--inline{margin-top:0!important;height:36px}
-.ttl-merged-console-wrap{position:relative;display:grid;gap:8px;min-width:0}
-.ttl-device-bezel--merged{border-radius:20px;padding:8px;box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 38px 76px -34px rgba(16,41,45,.46),0 18px 34px -24px rgba(16,41,45,.3)}
-.ttl-root[data-merged-hero="true"] .ttl-dash{height:clamp(490px,calc(100dvh - 245px),580px)}
-.ttl-root[data-merged-hero="true"] .ttl-side{padding:14px 10px}
-.ttl-root[data-merged-hero="true"] .ttl-side-brand{padding:2px 8px 10px}
-.ttl-root[data-merged-hero="true"] .ttl-main{padding:14px 22px}
-.ttl-root[data-merged-hero="true"] .ttl-crumbs{padding-bottom:8px}
-.ttl-root[data-merged-hero="true"] .ttl-view{padding-top:10px}
-.ttl-root[data-merged-hero="true"] .ttl-ov-head .ttl-k{margin-top:5px}
-.ttl-root[data-merged-hero="true"] .ttl-accs{margin-top:10px}
-.ttl-root[data-merged-hero="true"] .ttl-acc{padding:9px 11px}
-.ttl-root[data-merged-hero="true"] .ttl-recent{margin-top:9px}
-.ttl-root[data-merged-hero="true"] .ttl-recent-row{padding:5px 0}
-.ttl-root[data-merged-hero="true"] .ttl-break{padding-top:8px}
-.ttl-root[data-merged-hero="true"] .ttl-break-head{margin-bottom:6px}
-.ttl-root[data-merged-hero="true"] .ttl-legend{margin-top:5px}
-.ttl-merged-status{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:0 6px;font-size:12px;color:var(--ttl-muted)}
-.ttl-merged-event b{color:var(--ttl-ink);font-weight:600;font-variant-numeric:tabular-nums}
-
-@media (max-width:1020px){
-  .ttl-merged-masthead{grid-template-columns:1fr;align-items:start;gap:10px}
-  .ttl-merged-actions{justify-content:flex-start}
-}
-@media (max-width:899px){
-  .ttl-corridor-station.ttl-hero--merged{padding:24px 0 36px!important}
-  .ttl-root[data-merged-hero="true"] .ttl-dash{height:auto}
-}
-`
 
 export { Dashboard as HeroPreviewDashboard }

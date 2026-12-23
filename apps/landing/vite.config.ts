@@ -5,7 +5,12 @@ import { defineConfig } from "vite"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // Keep paired development on the configured Next.js staff portal.
+  define: mode === "paired" ? {
+    "import.meta.env.VITE_PORTAL_URL": JSON.stringify("http://localhost:3001"),
+    "import.meta.env.VITE_PORTAL_KIND": JSON.stringify("nextjs"),
+  } : undefined,
   root: __dirname,
   envDir: __dirname,
   plugins: [react()],
@@ -27,4 +32,4 @@ export default defineConfig({
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,
   },
-})
+}))

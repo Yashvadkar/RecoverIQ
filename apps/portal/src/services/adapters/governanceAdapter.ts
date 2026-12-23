@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { Database } from "@shared/database.types"
+import type { PortalDatabase as Database } from "../../lib/portalDatabase"
 import { callEdgeFunction } from "../../lib/supabase"
 import { isMissingRpcError } from "./rpcCompat"
 import type {
@@ -131,78 +131,16 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
     },
 
     async fetchRegionalSentiment(): Promise<RegionalSentimentRow[]> {
-      // Prefer Shubham's server-aggregated city_sentiment view; fallback to masked case_overview + borrower_notes aggregation.
-      try {
-        const cityRes = await client.from("city_sentiment").select("*")
-        if (!cityRes.error && Array.isArray(cityRes.data) && cityRes.data.length > 0) {
-          return cityRes.data.map((r) => ({
-            state: r.state ?? "Unknown",
-            city: r.city ?? "Unknown",
-            totalNotes: Number(r.notes_count ?? 0),
-            avgSentiment: Number(r.avg_sentiment ?? 0),
-            positiveCount: r.label === "positive" ? Number(r.notes_count ?? 0) : 0,
-            negativeCount: r.label === "negative" ? Number(r.notes_count ?? 0) : 0,
-            defaultRatePct: 0,
-          }))
-        }
-      } catch {
-        // Fallback when mock client or early schema does not expose city_sentiment view
-      }
-
-      // Aggregates strictly over masked case_overview + borrower_notes (zero PII queries)
-      const [casesRes, notesRes] = await Promise.all([
-        client.from("case_overview").select("id, city, state, is_default"),
-        client.from("borrower_notes").select("case_id, sentiment"),
-      ])
-      if (casesRes.error) throw new Error(casesRes.error.message)
-      if (notesRes.error) throw new Error(notesRes.error.message)
-
-      const caseGeo = new Map((casesRes.data ?? []).map((c) => [c.id, c]))
-      const buckets = new Map<
-        string,
-        { state: string; city: string; caseIds: Set<string>; defaultCases: Set<string>; sum: number; count: number; pos: number; neg: number }
-      >()
-
-      for (const c of casesRes.data ?? []) {
-        const key = `${c.state}::${c.city}`
-        if (!buckets.has(key)) {
-          buckets.set(key, {
-            state: c.state ?? "Unknown",
-            city: c.city ?? "Unknown",
-            caseIds: new Set(),
-            defaultCases: new Set(),
-            sum: 0,
-            count: 0,
-            pos: 0,
-            neg: 0,
-          })
-        }
-        const b = buckets.get(key)!
-        if (c.id) {
-          b.caseIds.add(c.id)
-          if (c.is_default) b.defaultCases.add(c.id)
-        }
-      }
-
-      for (const n of notesRes.data ?? []) {
-        const geo = caseGeo.get(n.case_id)
-        if (!geo) continue
-        const b = buckets.get(`${geo.state}::${geo.city}`)
-        if (!b || n.sentiment === null || n.sentiment === undefined) continue
-        b.sum += n.sentiment
-        b.count += 1
-        if (n.sentiment > 0) b.pos += 1
-        if (n.sentiment < 0) b.neg += 1
-      }
-
-      return Array.from(buckets.values()).map((b) => ({
-        state: b.state,
-        city: b.city,
-        totalNotes: b.count,
-        avgSentiment: b.count ? Number((b.sum / b.count).toFixed(2)) : 0,
-        positiveCount: b.pos,
-        negativeCount: b.neg,
-        defaultRatePct: b.caseIds.size ? Math.round((b.defaultCases.size / b.caseIds.size) * 100) : 0,
+      const { data, error } = await client.from("regional_city_metrics").select("*")
+      if (error) throw new Error(error.message)
+      return (data ?? []).map((row) => ({
+        state: row.state,
+        city: row.city,
+        totalNotes: row.notes_count,
+        avgSentiment: row.avg_sentiment,
+        positiveCount: row.positive_count,
+        negativeCount: row.negative_count,
+        defaultRatePct: row.default_rate_pct,
       }))
     },
 
@@ -212,10 +150,13 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
         client.from("profiles").select("id, full_name, role").eq("role", "agent"),
         client.from("case_overview").select("id, assigned_agent_id, status"),
         client.from("disputes").select("*").order("created_at", { ascending: false }).limit(20),
-        client.from("promises_to_pay").select("*").order("promised_date", { ascending: true }).limit(20),
+        client.from("promises_to_pay").select("*").eq("status", "broken").order("promised_date", { ascending: false }).limit(20),
         client.from("nudges").select("*").order("created_at", { ascending: false }).limit(20),
       ])
 
+      for (const result of [agentsRes, profilesRes, casesRes, disputesRes, ptpsRes, nudgesRes]) {
+        if (result.error) throw new Error(result.error.message)
+      }
       const nameById = new Map((profilesRes.data ?? []).map((p) => [p.id, p.full_name]))
       const countByAgent = new Map<string, number>()
       for (const c of casesRes.data ?? []) {
@@ -245,7 +186,6 @@ export function createGovernanceAdapter(client: SupabaseClient<Database>): Gover
           createdAt: d.created_at,
         })),
         brokenPtps: (ptpsRes.data ?? [])
-          .filter((p) => p.status === "broken" || p.status === "open")
           .map((p) => ({
             id: p.id,
             caseId: p.case_id,

@@ -1,5 +1,5 @@
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../lib/supabase"
-import type { PayLinkAdapter, PaymentReceipt, PublicPaySummary } from "./types"
+import type { PayLinkAdapter, PublicPaySummary } from "./types"
 
 export function createPayLinkAdapter(
   baseUrl = SUPABASE_URL,
@@ -29,28 +29,7 @@ export function createPayLinkAdapter(
       const url = new URL(endpoint)
       url.searchParams.set("caseId", caseId)
       if (token) url.searchParams.set("t", token)
-      return requestJson<PublicPaySummary>(url.toString(), { method: "GET" })
-    },
-
-    async submitDemoPaymentConfirmation(
-      caseId: string,
-      token: string,
-      amount: number,
-      method: string,
-      idempotencyKey = `evt_${caseId}_${crypto.randomUUID()}`,
-    ): Promise<PaymentReceipt> {
-      const data = await requestJson<{ receipt: PaymentReceipt }>(endpoint, {
-        method: "POST",
-        body: JSON.stringify({
-          action: "confirm_payment",
-          caseId,
-          token,
-          amount,
-          method,
-          idempotencyKey,
-        }),
-      })
-      return data.receipt
+      return requestJson<PublicPaySummary>(url.toString(), { method: "GET", cache: "no-store" })
     },
 
     async submitBorrowerPtp(caseId: string, token: string, promisedDate: string, promisedAmount: number): Promise<void> {
@@ -63,6 +42,13 @@ export function createPayLinkAdapter(
           promisedDate,
           promisedAmount,
         }),
+      })
+    },
+
+    async submitBorrowerDispute(caseId: string, token: string, reason: string) {
+      await requestJson(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ action: "submit_dispute", caseId, token, reason }),
       })
     },
 

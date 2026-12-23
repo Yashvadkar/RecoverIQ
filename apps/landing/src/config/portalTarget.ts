@@ -42,7 +42,7 @@ export function resolvePortalTargets(env?: {
     executiveUrl: isNext ? `${baseUrl}/executive` : `${baseUrl}/governance`,
     // Shubham's Next.js app generates Razorpay payment short links dynamically via collectPayment instead of a static /pay/demo route.
     payDemoHref: isNext ? "#architecture-previews" : `${baseUrl}/pay/demo`,
-    payDemoLabel: isNext ? "Interactive Threshold Demo" : "Borrower Pay Demo",
+    payDemoLabel: isNext ? "Try simulator" : "Borrower Pay Demo",
     isExternalNextApp: isNext,
   }
 }

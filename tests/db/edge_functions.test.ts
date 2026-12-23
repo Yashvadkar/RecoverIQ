@@ -1,27 +1,8 @@
 // @vitest-environment node
-import fs from "node:fs"
-import path from "node:path"
+import { runLive, SUPABASE_URL, ANON_KEY, SERVICE_ROLE_KEY } from "./local"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { beforeAll, describe, expect, it } from "vitest"
 
-function loadLocalEnv(): Record<string, string> {
-  const out: Record<string, string> = {}
-  const envPath = path.resolve(process.cwd(), ".env.local")
-  if (!fs.existsSync(envPath)) return out
-  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith("#")) continue
-    const eq = trimmed.indexOf("=")
-    if (eq <= 0) continue
-    out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "")
-  }
-  return out
-}
-
-const fileEnv = loadLocalEnv()
-const SUPABASE_URL = process.env.TEST_SUPABASE_URL ?? fileEnv.VITE_SUPABASE_URL ?? "http://127.0.0.1:54321"
-const ANON_KEY = process.env.TEST_SUPABASE_ANON_KEY ?? fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY ?? ""
-const SERVICE_ROLE_KEY = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY ?? fileEnv.TEST_SUPABASE_SERVICE_ROLE_KEY ?? ""
 const DEV_PASSWORD = "RecoverIQ!Dev2026"
 
 async function getToken(email: string): Promise<string> {
@@ -44,7 +25,7 @@ async function callFn(name: string, opts: { method?: "GET" | "POST"; query?: str
   return { status: res.status, json }
 }
 
-describe("Local Supabase Edge Functions Security & State Integrity", () => {
+describe.runIf(runLive)("Local Supabase Edge Functions Security & State Integrity", () => {
   let admin: SupabaseClient
   let l2Token = ""
   let l1Token = ""
@@ -94,7 +75,7 @@ describe("Local Supabase Edge Functions Security & State Integrity", () => {
     expect(paidNudge.status).toBe(400)
   })
 
-  it("paylink rejects mutations on already-paid cases and handles duplicate idempotencyKey safely", async () => {
+  it("paylink rejects invalid tokens and the retired demo confirmation action", async () => {
     const { data: paidCase } = await admin.from("cases").select("id").eq("account_masked", "XXXX9214").single()
     const forbiddenToken = await callFn("paylink", {
       method: "GET",
@@ -102,28 +83,10 @@ describe("Local Supabase Edge Functions Security & State Integrity", () => {
     })
     expect(forbiddenToken.status).toBe(403)
 
-    // Use demo GET to confirm id & check status; test duplicate payment on XXXX9401 cleanly then restore
-    const { data: kaCase } = await admin.from("cases").select("id, overdue_amount").eq("account_masked", "XXXX9401").single()
-    const { status: paidPtpStatus } = await callFn("paylink", {
-      body: { caseId: "demo", token: "demo", action: "confirm_payment", amount: 9200, method: "upi_intent", idempotencyKey: `idem_edge_${Date.now()}` },
+    const result = await callFn("paylink", {
+      body: { caseId: "demo", token: "demo", action: "confirm_payment", amount: 9200 },
     })
-    expect(paidPtpStatus).toBe(200)
-
-    const afterPaidPtp = await callFn("paylink", {
-      body: { caseId: "demo", token: "demo", action: "schedule_ptp", promisedDate: "2026-12-20", promisedAmount: 9200 },
-    })
-    expect(afterPaidPtp.status).toBeGreaterThanOrEqual(400)
-
-    const afterPaidHardship = await callFn("paylink", {
-      body: { caseId: "demo", token: "demo", action: "submit_hardship", reason: "After pay should fail" },
-    })
-    expect(afterPaidHardship.status).toBeGreaterThanOrEqual(400)
-
-    // Restore XXXX9038 cleanly
-    const { data: demoCase } = await admin.from("cases").select("id").eq("account_masked", "XXXX9038").single()
-    await admin.from("cases").update({ status: "digital_nudged" }).eq("id", demoCase!.id)
-    await admin.from("payments").delete().eq("case_id", demoCase!.id)
-    expect(kaCase?.id).toBeTruthy()
+    expect(result.status).toBe(403)
   })
 
   it("governance rejects invalid default_missed_emis or malformed quiet_hours config", async () => {

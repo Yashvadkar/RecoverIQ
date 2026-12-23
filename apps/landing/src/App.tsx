@@ -2,10 +2,22 @@ import RecoverIQLanding from "./components/RecoverIQLanding"
 import { BACKEND_CONTRACT_SPEC } from "./config/contractSpec"
 import { PORTAL_TARGETS } from "./config/portalTarget"
 
+const pilotEndpoint = import.meta.env.VITE_PILOT_REQUEST_URL?.trim()
+async function requestPilot(email: string) {
+  const response = await fetch(pilotEndpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+    redirect: "error",
+  })
+  return response.ok && (await response.json()).ok === true
+}
+
 export default function App() {
   return (
     <RecoverIQLanding
       brand="RecoverIQ"
+      onGetStarted={pilotEndpoint ? requestPilot : undefined}
       palette="teal"
       mergeHeroAndConsole
       portalUrl={PORTAL_TARGETS.baseUrl}
@@ -13,7 +25,11 @@ export default function App() {
       nav={{
         products: [
           { label: "Risk Scoring", text: "Deterministic & AI-assisted scoring with explainable reasons.", href: "#features" },
-          { label: "Field & Digital", text: "GPS check-ins, Sarvam voice notes & capped SMS/Email PayLinks.", href: "#features" },
+          { label: "Field & Digital", text: "GPS check-ins, Sarvam voice notes & capped SMS/Email PayLinks.", href: "#field" },
+          ...(import.meta.env.DEV && import.meta.env.MODE === "paired" ? [
+            { label: "Borrower portal demo", text: "View a sample account, receipts and support options.", href: PORTAL_TARGETS.baseUrl + "/p/demo" },
+            { label: "Digital self-cure demo", text: "Preview payment, a promise to pay or hardship support.", href: "http://localhost:5174/pay/demo" },
+          ] : []),
           { label: "Compliance & Audit", text: "08:00-19:00 IST contact rules & verify_audit_chain() proof.", href: "#coverage" },
         ],
         links: [
@@ -22,29 +38,29 @@ export default function App() {
           { label: "FAQ", href: "#faq" },
         ],
         login: { label: "Staff Login", href: PORTAL_TARGETS.loginUrl },
-        cta: { label: "Request Pilot", href: "#get-started" },
+        cta: { label: pilotEndpoint ? "Request Pilot" : "Pilot information", href: "#get-started" },
       }}
       hero={{
-        title: "Prioritize overdue loans into *auditable* recovery.",
-        text: "Deduplicates intake, scores risk with explainable factors, and unites field agents, paylinks, and audit trails.",
-        primary: { label: "Request pilot", href: "#get-started" },
+        title: "Prioritise risk. Track *recovery.*",
+        text: "See which overdue loans need a visit, send payment links and track every action in one case record.",
+        primary: { label: pilotEndpoint ? "Request pilot" : "Pilot information", href: "#get-started" },
         secondary: { label: PORTAL_TARGETS.payDemoLabel, href: PORTAL_TARGETS.payDemoHref },
       }}
       accounts={[
-        { id: "field", name: "Field Recovery", kind: `High-Risk · ~${BACKEND_CONTRACT_SPEC.demoDataset.fieldCasesApprox} assigned · Pin-code routed`, balance: 28450000 },
-        { id: "digital", name: "Digital Self-Cure", kind: "Low/Med-Risk · Capped SMS & Email PayLinks", balance: 19200000 },
-        { id: "settled", name: "Settled & Confirmed", kind: "Razorpay webhook verified · Receipt RIQ-...", balance: 14850000 },
+        { id: "field", name: "Field Recovery", kind: `High risk · ~${BACKEND_CONTRACT_SPEC.demoDataset.fieldCasesApprox} assigned cases`, balance: 28450000 },
+        { id: "digital", name: "Digital Self-Cure", kind: "SMS and email payment links", balance: 19200000 },
+        { id: "settled", name: "Settled & Confirmed", kind: "Verified gateway payments", balance: 14850000 },
       ]}
       activity={[
         { id: "r1", date: "Dec 06", text: `Payment webhook settled · ${BACKEND_CONTRACT_SPEC.channels.receiptFormatExample}`, account: "Digital Self-Cure", amount: 185000, status: "Settled" },
-        { id: "r2", date: "Dec 06", text: "GPS field visit synced · Pune Shivajinagar (sync_agent_batch)", account: "Field Recovery", amount: 420000, status: "Settled" },
+        { id: "r2", date: "Dec 06", text: "GPS field visit synced · Pune Shivajinagar", account: "Field Recovery", amount: 420000, status: "Settled" },
         { id: "r3", date: "Dec 05", text: "Broken Promise-to-Pay escalated to L2 Branch", account: "Field Recovery", amount: -310000, status: "Pending" },
         { id: "r4", date: "Dec 05", text: "Marathi voice note transcribed · Sarvam STT (PTP Dec 10)", account: "Field Recovery", amount: 95000, status: "Scheduled" },
         { id: "r5", date: "Dec 05", text: `Batch #Q5-204 deduplicated (${BACKEND_CONTRACT_SPEC.demoDataset.totalCases} demo cases)`, account: "Digital Self-Cure", amount: 1250000, status: "Settled" },
       ]}
       benefits={{
         label: "Why RecoverIQ",
-        text: "Lenders shouldn't chase overdue accounts with disconnected spreadsheets. *RecoverIQ* unifies risk scoring, field enablement, digital self-cure and compliance into one shared case record.",
+        text: "From the first reminder to the final receipt, *RecoverIQ* keeps field agents, branch managers and borrowers working from the same case record.",
         stats: [
           { value: 1, label: "Shared case record per account (zero duplicates)" },
           { value: 204, label: `Seeded portfolio cases across ${BACKEND_CONTRACT_SPEC.demoDataset.cityCount} cities` },
@@ -56,15 +72,15 @@ export default function App() {
         items: [
           {
             title: "Risk-Based Prioritisation & Channel Decision",
-            text: "Ingests overdue accounts with zero duplicates, calculates an explainable dynamic risk score with factor reasons, and automatically routes high-risk cases to pin-code field agents while low-risk cases enter digital self-cure.",
+            text: "Select a sample case to see how overdue days and missed EMIs affect its score. At 60 points, the demo switches from digital payment links to a local field agent.",
           },
           {
             title: "Field Enablement, GPS Check-In & Digital Self-Cure",
-            text: "Equips agents with an offline IndexedDB worklist (sync_agent_batch up to 200 items within 72h), GPS check-ins, and 5-language Sarvam speech-to-text notes—while capped SMS & email payment links resolve lower-risk cases.",
+            text: "Tap Log borrower statement on the phone, choose a payment date and preview the GPS stamp. Field teams can work offline while lower-risk borrowers receive payment links by SMS or email.",
           },
           {
             title: "Manager, Executive & State Sentiment Visibility",
-            text: "Delivers role-restricted views (Agent, L2 Manager, L1 Head, Executive) with masked PII, keyword-based city and state sentiment, Promise-to-Pay escalation, and verify_audit_chain() SHA-256 governance.",
+            text: "Switch between Channels and States to compare the same overdue portfolio. Managers can track local sentiment and missed promises while borrower details stay masked.",
           },
         ],
       }}
@@ -135,7 +151,7 @@ export default function App() {
       }}
       operating={{
         title: "Modular, auditable\n*shared-record* stack",
-        text: "Supabase PostgreSQL 17 RLS, 14 SQL migrations, Sarvam STT, Razorpay webhooks, and verify_audit_chain() SHA-256 audit governance.",
+        text: "Supabase PostgreSQL 17 RLS, Sarvam STT, Razorpay webhooks, and verify_audit_chain() SHA-256 audit governance.",
         link: { label: "Explore system & market landscape", href: "#resources" },
       }}
       resources={{

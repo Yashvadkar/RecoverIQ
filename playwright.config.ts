@@ -8,25 +8,9 @@ export default defineConfig({
   timeout: 60_000,
   use: {
     trace: "on-first-retry",
+    channel: process.env.PLAYWRIGHT_CHANNEL,
   },
-  webServer: [
-    {
-      command: "npx vite --config apps/landing/vite.config.ts --host",
-      url: "http://127.0.0.1:5173",
-      reuseExistingServer: false,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 30_000,
-    },
-    {
-      command: "npx vite --config apps/portal/vite.config.ts --host",
-      url: "http://127.0.0.1:5174",
-      reuseExistingServer: false,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 30_000,
-    },
-  ],
+  globalSetup: "./tests/e2e/servers.ts",
   projects: [
     {
       name: "desktop",

@@ -34,6 +34,7 @@ export interface CorridorTimelineOptions {
   progressEl: HTMLElement | null
   onStationChange: (activeId: string, progress: number) => void
   onFeatureBeatChange: (beat: number) => void
+  onJourneyStep?: (step:number) => void
   onDialProgress: (progress: number) => void
 }
 
@@ -48,6 +49,7 @@ export const CORRIDOR_STATION_CATALOG: readonly StationMeta[] = [
   { id: "hero-entry", label: "Overview" },
   { id: "console-stage", label: "Console" },
   { id: "benefits", label: "Why" },
+  { id: "journey", label: "Journey", beats: 5 },
   { id: "pillars", label: "Pillars", beats: 3 },
   { id: "architecture-previews", label: "Simulator" },
   { id: "coverage", label: "Compliance" },
@@ -114,7 +116,7 @@ export function computeCorridorLayout(mountedIds: string[]): CorridorLayout {
     return { totalScrollPx: RUNWAY_PX_PER_UNIT, slices: [slice], snapTargets: [0] }
   }
 
-  const weights = ordered.map((s) => (s.beats && s.beats > 1 ? 1.8 : 1.0))
+  const weights = ordered.map((s) => (s.beats && s.beats > 1 ? s.beats * .6 : 1.0))
   const totalWeight = weights.reduce((sum, w) => sum + w, 0)
   const totalScrollPx = Math.round(totalWeight * RUNWAY_PX_PER_UNIT)
 
@@ -294,12 +296,29 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
     tl.fromTo(progressEl, { scaleX: 0 }, { scaleX: 1, ease: "none", force3D: true, duration: 1 }, 0)
   }
 
+  // A single reversible move into reading position. Keep the caption stationary.
+  const consoleWrap = orderedEls[0]?.querySelector<HTMLElement>(".ttl-device--merged")
+  if (consoleWrap) {
+    tl.fromTo(consoleWrap,
+      { transformPerspective: 1600, rotationX: 3, y: 14, scale: 0.975 },
+      { rotationX: 0, y: 0, scale: 1, duration: layout.slices[0].dwellEndProgress, ease: "sine.inOut" },
+      0,
+    )
+  }
+
   orderedEls.forEach((el, idx) => {
     const slice = sliceById.get(el.dataset.station ?? "")
     if (!slice) return
     const isFirst = idx === 0
     const isLast = idx === orderedEls.length - 1
 
+    if (slice.id === "benefits") {
+      const words = el.querySelectorAll(".ttl-bword")
+      const duration = slice.dwellEndProgress - slice.dwellStartProgress
+      if (words.length) tl.fromTo(words, { opacity: .64 }, {
+        opacity: 1, duration: duration * .22, stagger: { amount: duration * .65 }, ease: "sine.out",
+      }, slice.dwellStartProgress)
+    }
     if (isFirst) {
       gsap.set(el, { z: 0, scale: 1, opacity: 1, force3D: true })
     } else {
@@ -307,8 +326,8 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       const approachDur = Math.max(0.005, slice.dwellStartProgress - slice.startProgress)
       tl.fromTo(
         el,
-        { z: isLast ? -680 : -860, scale: isLast ? 0.72 : 0.62, opacity: 0 },
-        { z: 0, scale: 1, opacity: 1, ease: "sine.out", force3D: true, duration: approachDur, immediateRender: false },
+        { rotationY: idx % 2 ? 4 : -4, rotationX: 3, z: isLast ? -680 : -860, scale: isLast ? 0.72 : 0.62, opacity: 0 },
+        { rotationY: 0, rotationX: 0, z: 0, scale: 1, opacity: 1, ease: "sine.out", force3D: true, duration: approachDur, immediateRender: false },
         slice.startProgress,
       )
     }
@@ -317,7 +336,11 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       const exitDur = Math.max(0.005, slice.endProgress - slice.dwellEndProgress)
       tl.to(
         el,
-        { z: 360, scale: 1.12, opacity: 0, ease: "sine.in", force3D: true, duration: exitDur, immediateRender: false },
+        {
+          ...(isFirst ? { y: -24, z: 0, scale: 1.025, ease: "sine.inOut" }
+            : { rotationY: idx % 2 ? -3 : 3, rotationX: -2, z: 360, scale: 1.12, ease: "sine.in" }),
+          opacity: 0, force3D: true, duration: exitDur, immediateRender: false,
+        },
         slice.dwellEndProgress,
       )
     }
@@ -327,6 +350,8 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
   syncStationWindow(0, currentActiveId)
   opts.onStationChange(currentActiveId, 0)
 
+  const journey = sliceById.get("journey")
+  let lastStep = -1
   const pillarsSlice = sliceById.get("pillars")
   const opSlice = sliceById.get("operating")
   let jumpTween: gsap.core.Tween | null = null
@@ -352,6 +377,10 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       }
       syncStationWindow(p, activeId)
 
+      if (journey && p >= journey.startProgress && p <= journey.endProgress) {
+        const next = findActiveFeatureBeat(journey, p, 5)
+        if (next !== lastStep) { lastStep = next; opts.onJourneyStep?.(next) }
+      }
       if (pillarsSlice && p >= pillarsSlice.startProgress && p <= pillarsSlice.endProgress) {
         const beat = findActiveFeatureBeat(pillarsSlice, p, 3)
         if (beat !== currentBeat) {
@@ -420,7 +449,9 @@ export function buildCorridorMasterTimeline(opts: CorridorTimelineOptions): Corr
       jumpTween = null
       trigger.kill()
       tl.kill()
+      if (consoleWrap) gsap.set(consoleWrap, { clearProps: "transform" })
       orderedEls.forEach((el) => {
+        el.querySelectorAll<HTMLElement>(".ttl-bword").forEach(word => word.style.removeProperty("opacity"))
         el.style.pointerEvents = ""
         el.style.willChange = ""
         el.style.transform = ""

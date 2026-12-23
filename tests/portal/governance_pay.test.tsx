@@ -136,50 +136,81 @@ describe("Task 8: Region Sentiment, Governance & Public PayLink", () => {
     })
   })
 
-  it("PublicPayPage renders 3 self-cure options and stamps gateway confirmation receipt", async () => {
-    const payAdapter: PayLinkAdapter = {
-      fetchPublicCaseSummary: vi.fn(async () => ({
-        caseId: "c-demo",
-        accountMasked: "XXXX9038",
-        borrowerMaskedName: "A**** C*****",
-        city: "Pune",
-        state: "Maharashtra",
-        overdueAmount: 9200,
-        overdueSince: "2026-11-07",
-        missedEmis: 2,
-        status: "digital_nudged",
-      })),
-      submitDemoPaymentConfirmation: vi.fn(async () => ({
-        paymentId: "pay-1",
-        caseId: "c-demo",
-        gatewayOrderId: "ord_demo_1",
-        gatewayPaymentId: "pay_gw_9038",
-        amount: 9200,
-        method: "upi_intent",
-        confirmedAt: "2026-12-05T11:00:00Z",
-        caseStatus: "paid",
-      })),
-      submitBorrowerPtp: vi.fn(async () => {}),
-      submitBorrowerHardship: vi.fn(async () => {}),
-    }
-
+  it("keeps the demo local and never claims gateway confirmation", async () => {
+    const adapter = { fetchPublicCaseSummary: vi.fn(), submitBorrowerPtp: vi.fn(), submitBorrowerHardship: vi.fn() }
     render(
       <MemoryRouter initialEntries={["/pay/demo"]}>
-        <Routes>
-          <Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={payAdapter} />} />
-        </Routes>
+        <Routes><Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={adapter} />} /></Routes>
       </MemoryRouter>,
     )
+    fireEvent.click(screen.getByRole("button", { name: /preview payment/i }))
+    expect(screen.getByText(/No payment was made/i)).toBeInTheDocument()
+    expect(screen.queryByText(/gateway-confirmed/i)).toBeNull()
+    expect(adapter.fetchPublicCaseSummary).not.toHaveBeenCalled()
+  })
 
-    expect(await screen.findByText(/XXXX9038/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /pay overdue now/i })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /lock promise-to-pay/i })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /submit hardship request/i })).toBeInTheDocument()
+  it("flips the loan card and previews borrower actions without sending data", () => {
+    const adapter = { fetchPublicCaseSummary: vi.fn(), submitBorrowerPtp: vi.fn(), submitBorrowerHardship: vi.fn() }
+    render(
+      <MemoryRouter initialEntries={["/pay/demo"]}>
+        <Routes><Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={adapter} />} /></Routes>
+      </MemoryRouter>,
+    )
+    const card = screen.getByRole("button", { name: /view details/i })
+    fireEvent.click(card)
+    expect(card).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: /back to account/i })).toBe(card)
+    fireEvent.click(card)
+    fireEvent.click(screen.getByRole("button", { name: /confirm promise/i }))
+    expect(screen.getByRole("status")).toHaveTextContent(/no promise was saved/i)
+    fireEvent.change(screen.getByLabelText(/hardship reason/i), { target: { value: "Sample request" } })
+    fireEvent.click(screen.getByRole("button", { name: /submit hardship/i }))
+    expect(screen.getByRole("status")).toHaveTextContent(/no details were submitted/i)
+    expect(adapter.submitBorrowerPtp).not.toHaveBeenCalled()
+    expect(adapter.submitBorrowerHardship).not.toHaveBeenCalled()
+  })
 
-    fireEvent.click(screen.getByRole("button", { name: /pay overdue now/i }))
-    expect(await screen.findByText(/pay_gw_9038/)).toBeInTheDocument()
-    expect(screen.getByText(/Gateway-Confirmed Receipt Seal/i)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /pay overdue now/i })).not.toBeInTheDocument()
+  it("routes signed hardship requests, promises and disputes separately", async () => {
+    const adapter = {
+      fetchPublicCaseSummary: vi.fn().mockResolvedValue({caseId:"c1",overdueAmount:9200,status:"assigned"}),
+      submitBorrowerPtp: vi.fn(), submitBorrowerHardship: vi.fn(), submitBorrowerDispute: vi.fn(),
+    }
+    render(<MemoryRouter initialEntries={["/pay/c1?t=signed"]}>
+      <Routes><Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={adapter} />} /></Routes>
+    </MemoryRouter>)
+    fireEvent.click(await screen.findByRole("button",{name:/confirm promise/i}))
+    expect(await screen.findByRole("status")).toHaveTextContent(/scheduled/i)
+    expect(adapter.submitBorrowerPtp).toHaveBeenCalledWith("c1","signed",expect.any(String),9200)
+    fireEvent.change(screen.getByLabelText(/hardship reason/i),{target:{value:"Salary delay"}})
+    fireEvent.click(screen.getByRole("button",{name:/submit hardship/i}))
+    expect(await screen.findByRole("status")).toHaveTextContent(/hardship support/i)
+    expect(adapter.submitBorrowerHardship).toHaveBeenCalledWith("c1","signed","Salary delay")
+    expect(adapter.submitBorrowerDispute).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(/dispute reason/i),{target:{value:"Missing payment"}})
+    fireEvent.click(screen.getByRole("button",{name:/submit dispute/i}))
+    expect(await screen.findByRole("status")).toHaveTextContent(/dispute submitted/i)
+    expect(adapter.submitBorrowerDispute).toHaveBeenCalledWith("c1","signed","Missing payment")
+    expect(adapter.submitBorrowerHardship).toHaveBeenCalledTimes(1)
+  })
+
+  it("uses an issued payment link and waits for server-confirmed status", async () => {
+    const summary = { caseId: "c1", accountMasked: "XXXX9038", overdueAmount: 123, status: "assigned",
+      checkoutUrl: "https://rzp.io/i/issued" }
+    const adapter = {
+      fetchPublicCaseSummary: vi.fn().mockResolvedValueOnce(summary)
+        .mockResolvedValueOnce({ ...summary, overdueAmount: 0, status: "paid" }),
+      submitBorrowerPtp: vi.fn(), submitBorrowerHardship: vi.fn(),
+    }
+    render(
+      <MemoryRouter initialEntries={["/pay/c1?t=signed"]}>
+        <Routes><Route path="/pay/:caseId" element={<PublicPayPage paylinkAdapter={adapter} />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole("link", { name: /razorpay/i })).toHaveAttribute("href", summary.checkoutUrl)
+    expect(screen.getByText(/waiting for payment confirmation/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /refresh balance/i }))
+    expect(await screen.findByText(/already settled/i)).toBeInTheDocument()
+    expect(screen.queryByRole("link")).toBeNull()
   })
 
   it("PublicPayPage disables/hides self-cure forms when case status is already paid and labels all inputs", async () => {
@@ -195,7 +226,6 @@ describe("Task 8: Region Sentiment, Governance & Public PayLink", () => {
         missedEmis: 1,
         status: "paid",
       })),
-      submitDemoPaymentConfirmation: vi.fn(),
       submitBorrowerPtp: vi.fn(),
       submitBorrowerHardship: vi.fn(),
     } as unknown as PayLinkAdapter

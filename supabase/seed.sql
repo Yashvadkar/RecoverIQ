@@ -289,13 +289,13 @@ begin
     values (v_case_paid, 11000, 'upi_intent', 'confirmed', 'ord_seed_9214', 'pay_seed_9214', '/receipts/pay_seed_9214', now());
     insert into public.payment_events (gateway_event_id, payload, processed_at)
     values ('evt_seed_9214', jsonb_build_object('case_id', v_case_paid, 'amount', 11000, 'method', 'upi_intent'), now());
-    update public.cases set status = 'paid' where id = v_case_paid;
+    update public.cases set status = 'paid', amount_recovered = 11000 where id = v_case_paid;
   end if;
 
   -- Sample Field Visits
   if v_case_nudge is not null then
     insert into public.visits (id, case_id, agent_id, checked_in_at, lat, lng, accuracy_m, outcome) values
-      ('33333333-3333-4333-8333-333333333001', v_case_nudge, v_u_agent1, now() - interval '2 days', 18.528400, 73.844900, 12.5, 'met_borrower_promised_part_pay');
+      ('33333333-3333-4333-8333-333333333001', v_case_nudge, v_u_agent1, ((now() at time zone 'Asia/Kolkata')::date - 1 + time '12:00') at time zone 'Asia/Kolkata', 18.528400, 73.844900, 12.5, 'promise_made');
   end if;
 
   -- Multilingual Borrower Notes (for City/State sentiment aggregation)
@@ -325,12 +325,15 @@ begin
       when 'XXXX9419' then 1
       else 0
     end
-  from public.cases;
+  from public.cases where assigned_agent_id is not null;
 
   -- Broken & Open PTPs
   if v_case_ptp is not null then
     insert into public.promises_to_pay (case_id, promised_date, promised_amount, status, created_by)
-    values (v_case_ptp, current_date - 2, 18600, 'broken', v_u_agent4);
+    values (v_case_ptp, (now() at time zone 'Asia/Kolkata')::date, 18600, 'open', v_u_agent4);
+    update public.promises_to_pay set promised_date = current_date - 2, created_at = now() - interval '3 days'
+     where case_id = v_case_ptp and status = 'open';
+    perform public.sweep_promises();
   end if;
   if v_case_demo is not null then
     insert into public.promises_to_pay (case_id, promised_date, promised_amount, status, created_by)

@@ -1,150 +1,94 @@
 import * as React from "react"
 import { PORTAL_TARGETS } from "../config/portalTarget"
 
-export function computeSimulatedRisk(dpd: number, missedEmis: number) {
+export function computeSimulatedRisk(dpd: number, missedEmis: number, threshold = 60) {
   const clampedDpd = Math.min(180, Math.max(1, dpd))
   const clampedEmis = Math.min(8, Math.max(0, missedEmis))
   const risk = Math.min(99, Math.max(5, Math.round(clampedDpd * 0.45 + clampedEmis * 12)))
   const isDefault = clampedEmis >= 3
-  const channel: "field" | "digital" = risk >= 60 ? "field" : "digital"
+  const channel: "field" | "digital" = risk >= threshold ? "field" : "digital"
   const band: "high" | "medium" | "low" = risk >= 70 ? "high" : risk >= 45 ? "medium" : "low"
   return { risk, isDefault, channel, band, dpd: clampedDpd, missedEmis: clampedEmis }
 }
 
+// Stable identities keep each dot on the same simulated loan while the policy changes.
+const sampleScores = Array.from({length:203},(_,i)=>
+  computeSimulatedRisk(1+(i*37)%135,(i*7)%5).risk)
+
 export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: { portalUrl?: string }) {
   const [dpd, setDpd] = React.useState(24)
   const [missedEmis, setMissedEmis] = React.useState(1)
-  const metrics = React.useMemo(() => computeSimulatedRisk(dpd, missedEmis), [dpd, missedEmis])
+  const [threshold,setThreshold] = React.useState(60)
+  const metrics = computeSimulatedRisk(dpd, missedEmis, threshold)
+  const scores = [metrics.risk, ...sampleScores]
+  const digital = scores.filter(score=>score<threshold).length
+  const visits = scores.length - digital
+  const share = Math.round(100*digital/scores.length)
 
+  const field = metrics.channel === "field"
+  const track = (value: number) => ({ "--ttl-fill": value + "%" } as React.CSSProperties)
   return (
-    <section
-      aria-labelledby="relay-meter-title"
-      style={{
-        background: "var(--rq-paper, #ffffff)",
-        border: "1px solid var(--rq-rule, #e2e0d6)",
-        borderRadius: "var(--rq-radius-lg, 16px)",
-        padding: "1.75rem",
-        display: "grid",
-        gap: "1.25rem",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <span style={{ fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--rq-gold, #726321)" }}>
-            Relay Spine · Threshold Simulator
-          </span>
-          <h3 id="relay-meter-title" style={{ margin: "0.35rem 0 0", fontSize: "1.35rem", color: "var(--rq-ink, #10292d)" }}>
-            Drag DPD & Missed EMIs to inspect live channel routing
-          </h3>
+    <section className="ttl-sim" aria-labelledby="relay-meter-title">
+      <div className="ttl-sim-controls">
+        <div className="ttl-label">Routing policy · Interactive demo</div>
+        <h2 id="relay-meter-title">Threshold <em>Simulator</em></h2>
+        <div className="ttl-sim-presets" aria-label="Sample cases">
+          {([["Early", 24, 1], ["Overdue", 60, 2], ["High risk", 96, 4]] as const).map(([name, days, count]) => (
+            <button type="button" key={name} aria-pressed={dpd === days && missedEmis === count}
+              onClick={() => { setDpd(days); setMissedEmis(count) }}>{name}</button>
+          ))}
         </div>
-        <a
-          href={`${portalUrl}/login`}
-          style={{
-            padding: "0.55rem 0.95rem",
-            borderRadius: "8px",
-            background: "var(--rq-accent, #0f3238)",
-            color: "var(--rq-accent-ink, #ffffff)",
-            fontSize: "0.85rem",
-            textDecoration: "none",
-            fontWeight: 500,
-          }}
-        >
-          Inspect in Staff Portal →
-        </a>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1.25rem" }}>
-        <label style={{ display: "grid", gap: "0.45rem", fontSize: "0.875rem", color: "var(--rq-ink, #10292d)" }}>
-          <span>
-            Days Past Due (DPD): <strong className="rq-tabular">{metrics.dpd}d</strong>
-          </span>
-          <input
-            aria-label="Days Past Due"
-            type="range"
-            min={1}
-            max={150}
-            value={dpd}
-            onChange={(e) => setDpd(Number(e.target.value))}
-          />
+        <label>Days past due <b>{dpd} days</b>
+          <input className="ttl-range" style={track((dpd - 1) / 149 * 100)} aria-label="Days Past Due"
+            type="range" min={1} max={150} value={dpd} onChange={e => setDpd(+e.target.value)} />
         </label>
-
-        <label style={{ display: "grid", gap: "0.45rem", fontSize: "0.875rem", color: "var(--rq-ink, #10292d)" }}>
-          <span>
-            Missed EMIs: <strong className="rq-tabular">{metrics.missedEmis}</strong>
-          </span>
-          <input
-            aria-label="Missed EMIs"
-            type="range"
-            min={0}
-            max={6}
-            value={missedEmis}
-            onChange={(e) => setMissedEmis(Number(e.target.value))}
-          />
+        <label>Missed EMIs <b>{missedEmis}</b>
+          <input className="ttl-range" style={track(missedEmis / 6 * 100)} aria-label="Missed EMIs"
+            type="range" min={0} max={6} value={missedEmis} onChange={e => setMissedEmis(+e.target.value)} />
+        </label>
+        <label>Field threshold <b>{threshold} / 100</b>
+          <input className="ttl-range" type="range" aria-label="Field threshold" min="10" max="95"
+            style={track((threshold-10)/85*100)} value={threshold} onChange={e=>setThreshold(+e.target.value)} />
         </label>
       </div>
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-          gap: "0.9rem",
-          paddingTop: "0.5rem",
-          borderTop: "1px solid var(--rq-rule, #e2e0d6)",
-        }}
-      >
-        <div>
-          <div style={{ fontSize: "0.75rem", color: "var(--rq-muted, #66726f)" }}>Dynamic Risk Score</div>
-          <div className="rq-tabular" style={{ fontSize: "1.75rem", fontWeight: 600, color: "var(--rq-ink, #10292d)" }}>
-            {metrics.risk} <small style={{ fontSize: "0.85rem", fontWeight: 500 }}>/ 100 ({metrics.band})</small>
-          </div>
+      <div className="ttl-sim-output" aria-live="polite" data-field={field}>
+        <div className="ttl-gauge">
+          <svg viewBox="0 0 240 182" aria-hidden="true">
+            <g transform="rotate(150 120 117)" fill="none" strokeWidth="9">
+              <circle cx="120" cy="117" r="96" stroke="#ffffff20" pathLength="150" strokeDasharray="100 150" />
+              <circle className="ttl-score-arc" cx="120" cy="117" r="96" stroke="currentColor" pathLength="150" strokeDasharray={metrics.risk + " 150"} />
+            </g>
+            {Array.from({length: 51}, (_, i) => (
+              <path key={i} transform={"rotate(" + (i * 4.8 - 120) + " 120 117)"}
+                d={i === Math.round(threshold/2) ? "M120 7v30" : i % 5 ? "M120 34v4" : "M120 33v9"}
+                stroke={i === Math.round(threshold/2) ? "#fff" : "#ffffff66"} strokeWidth={i === Math.round(threshold/2) ? 2 : 1} />
+            ))}
+            <text x="120" y="90">RISK SCORE</text>
+            <text className="ttl-score" x="120" y="141">{metrics.risk}</text>
+            <text x="120" y="163">{metrics.band.toUpperCase()} RISK</text>
+          </svg>
+          <span className="ttl-sr-only">Risk score {metrics.risk} of 100, {metrics.band} risk</span>
+          {metrics.risk === 99 ? "Score capped at 99" : metrics.risk === 5 ? "Minimum score · 5" : "Field threshold " + threshold + " / 100"}
         </div>
-
-        <div>
-          <div style={{ fontSize: "0.75rem", color: "var(--rq-muted, #66726f)" }}>Routed Channel (≥60 Rule)</div>
-          <div
-            data-testid="escalation-channel"
-            style={{
-              display: "inline-block",
-              marginTop: "0.35rem",
-              padding: "0.3rem 0.7rem",
-              borderRadius: "999px",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              background: metrics.channel === "field" ? "color-mix(in srgb, var(--rq-warn, #a8642e) 15%, transparent)" : "color-mix(in srgb, var(--rq-good, #236645) 14%, transparent)",
-              color: metrics.channel === "field" ? "var(--rq-warn, #a8642e)" : "var(--rq-good, #236645)",
-            }}
-          >
-            {metrics.channel === "field" ? "Field Agent Worklist (Pin-Code)" : "Digital Self-Cure (08:00-19:00 IST Safe)"}
-          </div>
+        <div className="ttl-sim-route">
+          <small>Recommended channel</small>
+          <strong data-testid="escalation-channel">{field ? "Field recovery" : "Digital self-cure"}</strong>
+          <span data-testid="escalation-default-flag">{metrics.isDefault ? "Default flagged" : "Non-default watch"} · 3 EMI rule</span>
+          <div>Days past due <b>+{Math.round(dpd * .45)} pts</b></div>
+          <div>Missed EMIs <b>+{missedEmis * 12} pts</b></div>
+          <a href={portalUrl + "/login"}>Open staff portal ↗</a>
         </div>
-
-        <div>
-          <div style={{ fontSize: "0.75rem", color: "var(--rq-muted, #66726f)" }}>Default Flag (`≥3` EMIs)</div>
-          <div
-            data-testid="escalation-default-flag"
-            style={{
-              marginTop: "0.35rem",
-              fontSize: "0.9rem",
-              fontWeight: 600,
-              color: metrics.isDefault ? "var(--rq-bad, #b43c32)" : "var(--rq-good, #236645)",
-            }}
-          >
-            {metrics.isDefault ? "Default Flagged (config.default_missed_emis)" : "Non-Default Watch"}
-          </div>
+        <div className="portfolio-dots">
+          <div><b>Digital {digital} / {share}%</b><b>Field {visits} / {100-share}%</b></div>
+          <svg viewBox="0 0 504 82" aria-hidden="true">
+            {scores.map((score,i)=>{
+              const gold = score>=threshold
+              return <circle key={i} r="3.75" fill={gold?"#f0cc79":"#66d6bc"}
+                style={{transform:"translate("+((gold?264:6)+(i%26)*9.35)+"px,"+(6+Math.floor(i/26)*10)+"px)"}}/>
+            })}
+          </svg>
+          <small>204 sample cases / {Math.ceil(visits/12)} agents at 12 visits each</small>
         </div>
-      </div>
-
-      {/* Spatial Adjacency XAI Factor Strip (PMID 35812230) */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.78rem" }}>
-        <span style={{ padding: "0.25rem 0.6rem", borderRadius: "6px", background: "var(--rq-page, #f5f4ee)", border: "1px solid var(--rq-rule, #e2e0d6)" }}>
-          DPD Velocity +{Math.round(metrics.dpd * 0.45)} pts
-        </span>
-        <span style={{ padding: "0.25rem 0.6rem", borderRadius: "6px", background: "var(--rq-page, #f5f4ee)", border: "1px solid var(--rq-rule, #e2e0d6)" }}>
-          Missed EMIs +{metrics.missedEmis * 12} pts
-        </span>
-        <span style={{ padding: "0.25rem 0.6rem", borderRadius: "6px", background: "var(--rq-page, #f5f4ee)", border: "1px solid var(--rq-rule, #e2e0d6)" }}>
-          Policy Threshold: 60 pts
-        </span>
       </div>
     </section>
   )

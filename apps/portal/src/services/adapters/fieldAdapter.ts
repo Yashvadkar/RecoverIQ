@@ -24,13 +24,22 @@ function isPermanentDbRejection(code?: string): boolean {
 
 export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapter {
   async function syncOfflineVisitsSummary(userId: string): Promise<VisitSyncSummary> {
-    const queued = await listOfflineVisits(userId)
+    const records = await listOfflineVisits(userId)
+    const queued = []
+    let failedPermanent = 0
+    for (const row of records) {
+      if (row.outcome.endsWith("gps_fallback_branch")) {
+        await quarantineOfflineVisit(userId, row.id, "GPS_UNAVAILABLE", "Visit lacks a measured location")
+        failedPermanent += 1
+      } else {
+        queued.push(row)
+      }
+    }
     if (queued.length === 0) {
-      return { synced: 0, failedPermanent: 0, pending: 0 }
+      return { synced: 0, failedPermanent, pending: 0 }
     }
 
     let synced = 0
-    let failedPermanent = 0
     let pending = 0
 
     // Prefer Shubham's idempotent sync_agent_batch(p_items) RPC when deployed; fallback gracefully to per-row visits.upsert.
@@ -67,7 +76,7 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
           return { synced, failedPermanent, pending: pending + untouched }
         }
         if (error && !isMissingRpcError(error)) {
-          return { synced: 0, failedPermanent: 0, pending: queued.length }
+          return { synced: 0, failedPermanent, pending: queued.length }
         }
       } catch {
         // Fallback to row-by-row upsert below
@@ -111,12 +120,11 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
     async recordVisitCheckIn(input: VisitCheckInInput, userId: string): Promise<VisitSyncResult> {
       const id = crypto.randomUUID()
       const checkedInAt = new Date().toISOString()
-      const fallbackGpsUsed = input.lat === undefined || input.lng === undefined
-      const lat = input.lat ?? input.branchLat ?? 18.5204
-      const lng = input.lng ?? input.branchLng ?? 73.8567
-      const outcome = fallbackGpsUsed && input.outcome !== "gps_fallback_branch"
-        ? `${input.outcome}_gps_fallback_branch`
-        : input.outcome
+      const { lat, lng, outcome } = input
+      if (typeof lat !== "number" || typeof lng !== "number" ||
+          !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        throw new Error("Location unavailable. Enable location access and retry the check-in.")
+      }
 
       const isOffline = typeof navigator !== "undefined" && navigator.onLine === false
       if (!isOffline) {
@@ -142,7 +150,7 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
         }
 
         if (!thrownNetwork && !upsertErr) {
-          return { id, queued: false, fallbackGpsUsed, checkedInAt }
+          return { id, queued: false, checkedInAt }
         }
         if (upsertErr && isPermanentDbRejection(upsertErr.code)) {
           throw new Error(upsertErr.message)
@@ -161,7 +169,7 @@ export function createFieldAdapter(client: SupabaseClient<Database>): FieldAdapt
         status: "pending",
       })
 
-      return { id, queued: true, fallbackGpsUsed, checkedInAt }
+      return { id, queued: true, checkedInAt }
     },
 
     async syncOfflineVisits(userId: string) {

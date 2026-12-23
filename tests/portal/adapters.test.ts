@@ -13,6 +13,7 @@ import {
 } from "../../apps/portal/src/services/offline/visitOutbox"
 
 function makeMockSupabase(options?: {
+  failedTable?: string
   visitUpsertError?: { code: string; message: string } | null
 }) {
   const queriedTables: string[] = []
@@ -72,8 +73,8 @@ function makeMockSupabase(options?: {
         return { data: null, error: null }
       },
       maybeSingle: async () => ({ data: null, error: null }),
-      then: (resolve: (val: { data: unknown[]; error: null }) => void) =>
-        Promise.resolve(resolve({ data: [], error: null })),
+      then: (resolve: (val: { data: unknown[]; error: { message: string } | null }) => void) =>
+        Promise.resolve(resolve({ data: [], error: options?.failedTable === table ? { message: "Cannot load " + table } : null })),
     }
     return chain
   }
@@ -122,6 +123,12 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     expect(agentDetail.pii?.full_name).toBe("Prakash Bhosale")
   })
 
+  it("reports failed detail queries instead of showing an empty history", async () => {
+    const mock = makeMockSupabase({ failedTable: "payments" })
+    await expect(createCasesAdapter(mock.client as never).getCaseDetail("case-1", "agent"))
+      .rejects.toThrow("Cannot load payments")
+  })
+
   it("namespaces IndexedDB visit outbox by user_id, deduplicates UUIDs, and quarantines 42501 RLS failures", async () => {
     expect(getOutboxNamespace("user-a")).toBe("rq_offline_visits:user-a")
     const sharedId = "visit-uuid-1"
@@ -161,6 +168,18 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     expect(summary.pending).toBe(0)
   })
 
+  it("quarantines stored fallback coordinates without sending them to the server", async () => {
+    const mock = makeMockSupabase()
+    await enqueueOfflineVisit("user-a", {
+      id: "old", caseId: "old-case", userId: "user-a", checkedInAt: new Date().toISOString(),
+      lat: 18.5204, lng: 73.8567, accuracyM: null, outcome: "not_home_gps_fallback_branch", status: "pending",
+    })
+    expect(await createFieldAdapter(mock.client as never).syncOfflineVisitsSummary("user-a"))
+      .toEqual({ synced: 0, failedPermanent: 1, pending: 0 })
+    expect(mock.queriedTables).toEqual([])
+    expect((await listOfflineVisits("user-a", true))[0].status).toBe("quarantined")
+  })
+
   it("rejects signInDemoRole outside dev or when VITE_ENABLE_DEMO_SWITCHER !== true", async () => {
     const mock = makeMockSupabase()
     const disabledAuth = createAuthAdapter(mock.client as never, { isDev: false, enableDemoSwitcher: "true" })
@@ -170,36 +189,25 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     await expect(flagOffAuth.signInDemoRole("agent")).rejects.toThrow(/disabled/i)
   })
 
-  it("submits PayLink payment confirmation with idempotency key, PTP, and hardship actions", async () => {
-    const calls: Array<{ url: string; body?: string }> = []
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, body: typeof init?.body === "string" ? init.body : undefined })
-      return new Response(
-        JSON.stringify({
-          receipt: {
-            paymentId: "pay-1",
-            caseId: "case-1",
-            gatewayOrderId: "ord-1",
-            gatewayPaymentId: "gw-1",
-            amount: 9200,
-            method: "upi_intent",
-            confirmedAt: "2026-12-05T10:15:00.000Z",
-            caseStatus: "paid",
-          },
-          ok: true,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
-    })
+  it("reads checkout from the signed summary and sends only PTP and hardship actions", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ checkoutUrl: "https://rzp.io/i/demo" }))
+    const paylink = createPayLinkAdapter("http://localhost", "anon", fetchMock as never)
+    const summary = await paylink.fetchPublicCaseSummary("case-1", "signed")
+    expect(summary.checkoutUrl).toBe("https://rzp.io/i/demo")
+    await paylink.submitBorrowerPtp("case-1", "signed", "2026-12-10", 4600)
+    await paylink.submitBorrowerHardship("case-1", "signed", "Temporary salary delay")
+    expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST", "POST"])
+  })
 
-    const paylink = createPayLinkAdapter("http://127.0.0.1:54321", "anon-key", fetchMock as never)
-    const receipt = await paylink.submitDemoPaymentConfirmation("demo", "demo", 9200, "upi_intent", "idem-123")
-    expect(receipt.caseStatus).toBe("paid")
-    expect(calls[0].body).toContain("idem-123")
-
-    await paylink.submitBorrowerPtp("demo", "demo", "2026-12-10", 4600)
-    await paylink.submitBorrowerHardship("demo", "demo", "Temporary salary delay")
-    expect(calls).toHaveLength(3)
+  it("rejects missing or invalid GPS before writing to Supabase or the outbox", async () => {
+    const mock = makeMockSupabase()
+    const adapter = createFieldAdapter(mock.client as never)
+    for (const coords of [{}, { lat: 0 }, { lat: NaN, lng: 0 }, { lat: 0, lng: 181 }]) {
+      await expect(adapter.recordVisitCheckIn({ caseId: "c", outcome: "not_home", ...coords }, "user-a"))
+        .rejects.toThrow(/location unavailable/i)
+    }
+    expect(mock.queriedTables).toEqual([])
+    expect(await listOfflineVisits("user-a")).toEqual([])
   })
 
   it("throws on online permanent FK rejection 23503 instead of queueing into offline outbox", async () => {
@@ -234,7 +242,7 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     expect(audit.chainIntact).toBe(false)
   })
 
-  it("aligns borrower_notes insert & batch offline sync with Shubham's RPCs (sync_agent_batch, review_weight_proposal, city_sentiment)", async () => {
+  it("aligns borrower_notes insert & batch offline sync with Shubham's RPCs (sync_agent_batch, review_weight_proposal, regional_city_metrics)", async () => {
     const insertedNotes: Array<Record<string, unknown>> = []
     const rpcCalls: Array<{ fn: string; args: unknown }> = []
 
@@ -246,8 +254,8 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
         },
         select: () => ({
           data:
-            table === "city_sentiment"
-              ? [{ state: "Maharashtra", city: "Pune", borrowers_with_notes: 4, notes_count: 6, avg_sentiment: 0.5, label: "positive" }]
+            table === "regional_city_metrics"
+              ? [{ state: "Maharashtra", city: "Pune", borrowers_with_notes: 4, notes_count: 6, avg_sentiment: 0.5, positive_count: 3, negative_count: 2, default_rate_pct: 25 }]
               : [],
           error: null,
         }),
@@ -289,7 +297,7 @@ describe("Portal adapters, PII guards, Demo Switcher & Visit Outbox", () => {
     const gov = createGovernanceAdapter(shubhamClient as never)
     const sentRows = await gov.fetchRegionalSentiment()
     expect(sentRows[0].city).toBe("Pune")
-    expect(sentRows[0].avgSentiment).toBe(0.5)
+    expect(sentRows[0]).toMatchObject({ avgSentiment: 0.5, positiveCount: 3, negativeCount: 2, defaultRatePct: 25 })
 
     await gov.reviewWeightProposal("wp-1", "approved")
     expect(rpcCalls.some((c) => c.fn === "review_weight_proposal")).toBe(true)

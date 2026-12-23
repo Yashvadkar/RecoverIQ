@@ -101,7 +101,7 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
       dispatchNudge: vi.fn(async () => ({ blocked: false })),
     }
     const fieldAdapter = {
-      recordVisitCheckIn: vi.fn(async () => ({ id: "v1", queued: false, fallbackGpsUsed: false, checkedInAt: "2026-12-05T10:00:00Z" })),
+      recordVisitCheckIn: vi.fn(async () => ({ id: "v1", queued: false, checkedInAt: "2026-12-05T10:00:00Z" })),
       syncOfflineVisits: vi.fn(async () => 0),
       syncOfflineVisitsSummary: vi.fn(async () => ({ synced: 0, failedPermanent: 0, pending: 0 })),
       addBorrowerNote: vi.fn(async () => {}),
@@ -133,6 +133,7 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
       accountMasked: "XXXX7777",
       riskScore: 42,
       overdueAmount: 9200,
+      amountRemaining: 4600.50,
     }
     const casesAdapter: CasesAdapter = {
       listCases: vi.fn(async () => [SAMPLE_CASES[1], secondCase]),
@@ -146,7 +147,7 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
       dispatchNudge: vi.fn(async () => ({ blocked: false })),
     }
     const fieldAdapter: FieldAdapter = {
-      recordVisitCheckIn: vi.fn(async () => ({ id: "v1", queued: false, fallbackGpsUsed: false, checkedInAt: "2026-12-05T10:00:00Z" })),
+      recordVisitCheckIn: vi.fn(async () => ({ id: "v1", queued: false, checkedInAt: "2026-12-05T10:00:00Z" })),
       syncOfflineVisits: vi.fn(async () => 0),
       syncOfflineVisitsSummary: vi.fn(async () => ({ synced: 0, failedPermanent: 0, pending: 0 })),
       addBorrowerNote: vi.fn(async () => {}),
@@ -162,11 +163,11 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
 
     const inspectButtons = await screen.findAllByRole("button", { name: /inspect case/i })
     fireEvent.click(inspectButtons[0])
-    expect(await screen.findByLabelText(/amount \(inr\)/i)).toHaveValue("55500")
+    expect(await screen.findByLabelText(/amount \(inr\)/i)).toHaveValue(55500)
 
     fireEvent.click(inspectButtons[1])
     await waitFor(() => {
-      expect(screen.getByLabelText(/amount \(inr\)/i)).toHaveValue("9200")
+      expect(screen.getByLabelText(/amount \(inr\)/i)).toHaveValue(4600.50)
     })
   })
 
@@ -189,17 +190,32 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
     })
   })
 
+  it("does not submit a visit if GPS is unavailable", async () => {
+    const onCheckIn = vi.fn()
+    render(<GpsVisitDialog open caseId="c-high" onClose={() => {}} onRecordCheckIn={onCheckIn} />)
+    fireEvent.click(screen.getByRole("button", { name: /capture gps & check in/i }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/location unavailable/i)
+    expect(onCheckIn).not.toHaveBeenCalled()
+  })
+
   it("GpsVisitDialog shows Saved Offline badge when recordVisitCheckIn queues offline", async () => {
+    vi.stubGlobal("navigator", {
+      geolocation: { getCurrentPosition: (done: Function) => done({ coords: { latitude: 12, longitude: 76, accuracy: 9 } }) },
+    })
     const onCheckIn = vi.fn(async () => ({
       id: "v-off",
       queued: true,
-      fallbackGpsUsed: true,
       checkedInAt: "2026-12-05T10:12:00Z",
     }))
     render(<GpsVisitDialog open={true} caseId="c-high" onClose={() => {}} onRecordCheckIn={onCheckIn} />)
 
     fireEvent.click(screen.getByRole("button", { name: /capture gps & check in/i }))
-    expect(await screen.findByText(/saved offline/i)).toBeInTheDocument()
+    try {
+      expect(await screen.findByText(/saved offline/i)).toBeInTheDocument()
+      expect(onCheckIn).toHaveBeenCalledWith(expect.objectContaining({ lat: 12, lng: 76, outcome: "met_borrower" }))
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("BranchManagerPage renders agent workload table, broken PTP escalation & nudge status log", async () => {
@@ -227,7 +243,8 @@ describe("Task 7: Worklist, XAI Drawer, GPS/STT Intake & L2 Branch Manager", () 
           },
         ],
         openDisputes: [{ id: "d1", caseId: "c-high", reason: "Fee dispute", status: "open", createdAt: "2026-12-05" }],
-        brokenPtps: [{ id: "p1", caseId: "c-high", promisedAmount: 18600, promisedDate: "2026-12-01", status: "broken" }],
+        brokenPtps: [{ id: "open", caseId: "c-high", promisedAmount: 100, promisedDate: "2030-01-01", status: "open" },
+          { id: "p1", caseId: "c-high", promisedAmount: 18600, promisedDate: "2026-12-01", status: "broken" }],
         recentNudges: [{ id: "n1", caseId: "c-high", channel: "sms", status: "blocked", blockedReason: "QUIET_HOURS_IST_19_08", createdAt: "2026-12-05" }],
       })),
     }

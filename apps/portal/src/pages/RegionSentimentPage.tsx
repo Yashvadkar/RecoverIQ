@@ -79,9 +79,13 @@ export function RegionSentimentPage({
               <span style={{ fontSize: "0.75rem", color: "var(--rq-deep-muted)", textTransform: "uppercase" }}>
                 {row.state}
               </span>
-              <span className={`rq-pill rq-tabular ${row.avgSentiment >= 0 ? "rq-pill-good" : "rq-pill-bad"}`}>
-                Sentiment {row.avgSentiment >= 0 ? `+${row.avgSentiment}` : row.avgSentiment}
-              </span>
+              {row.avgSentiment === null ? (
+                <span className="rq-pill">{row.totalNotes ? "Insufficient data" : "No scored notes"}</span>
+              ) : (
+                <span className={`rq-pill rq-tabular ${row.avgSentiment >= 0 ? "rq-pill-good" : "rq-pill-bad"}`}>
+                  Sentiment {row.avgSentiment >= 0 ? `+${row.avgSentiment}` : row.avgSentiment}
+                </span>
+              )}
             </div>
             <strong style={{ fontSize: "1.15rem" }}>{row.city}</strong>
             <div className="rq-tabular" style={{ fontSize: "0.82rem", color: "var(--rq-deep-muted)" }}>

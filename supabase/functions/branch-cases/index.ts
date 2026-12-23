@@ -68,33 +68,13 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "escalate_broken_ptp") {
-      const { ptpId } = body as { ptpId?: string };
-      if (ptpId) {
-        const { data: ptpRow, error: ptpErr } = await gate.caller.admin
-          .from("promises_to_pay")
-          .update({ status: "broken", resolved_at: new Date().toISOString() })
-          .eq("id", ptpId)
-          .eq("case_id", caseId)
-          .select("id")
-          .maybeSingle();
-        if (ptpErr) return jsonResponse({ error: ptpErr.message }, 400);
-        if (!ptpRow) return jsonResponse({ error: "PTP does not belong to target case" }, 404);
+      if (typeof body.ptpId !== "string" || !body.ptpId) {
+        return jsonResponse({ error: "Promise ID required" }, 400);
       }
-
-      const { data, error } = await gate.caller.admin
-        .from("cases")
-        .update({ status: "escalated", channel: "field" })
-        .eq("id", caseId)
-        .select()
-        .single();
-      if (error) return jsonResponse({ error: error.message }, 400);
-
-      await gate.caller.admin.from("case_events").insert({
-        case_id: caseId,
-        actor_id: gate.caller.userId,
-        event_type: "broken_ptp_escalated",
-        payload: { ptpId: ptpId ?? null },
+      const { data, error } = await gate.caller.admin.rpc("escalate_broken_promise", {
+        p_case_id: caseId, p_promise_id: body.ptpId, p_actor: gate.caller.userId,
       });
+      if (error) return jsonResponse({ error: error.message }, 409);
       return jsonResponse({ case: data });
     }
 

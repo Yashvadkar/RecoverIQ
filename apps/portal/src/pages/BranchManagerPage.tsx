@@ -40,7 +40,7 @@ export function BranchManagerPage({
       setErrorMsg(null)
       setCases(caseRows)
       setAgents(branchData.agents)
-      setBrokenPtps(branchData.brokenPtps)
+      setBrokenPtps(branchData.brokenPtps.filter((p) => p.status === "broken"))
       setOpenDisputes(branchData.openDisputes)
       setNudges(branchData.recentNudges)
     } catch (err) {
@@ -164,9 +164,14 @@ export function BranchManagerPage({
                 type="button"
                 className="rq-btn rq-btn-primary"
                 onClick={async () => {
-                  await casesAdapter.escalateBrokenPtp(p.caseId, p.id)
-                  setFeedback("PTP escalated to field track.")
-                  await refresh()
+                  setFeedback(null)
+                  try {
+                    await casesAdapter.escalateBrokenPtp(p.caseId, p.id)
+                    setFeedback("PTP escalated to field track.")
+                    await refresh()
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : "Unable to escalate promise")
+                  }
                 }}
               >
                 Escalate to Field

@@ -4,6 +4,8 @@ import { cleanup } from "@testing-library/react"
 import { afterEach } from "vitest"
 
 if (typeof window !== "undefined") {
+  // jsdom exposes scrollTo but only logs a "not implemented" error.
+  window.scrollTo = () => {}
   if (typeof window.matchMedia !== "function") {
     Object.defineProperty(window, "matchMedia", {
       writable: true,

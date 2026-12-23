@@ -22,7 +22,7 @@ export function CaseInspectorDrawer({
 }) {
   const [gpsOpen, setGpsOpen] = React.useState(false)
   const [ptpDate, setPtpDate] = React.useState(() => new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10))
-  const [ptpAmount, setPtpAmount] = React.useState(String(detail.summary.overdueAmount))
+  const [ptpAmount, setPtpAmount] = React.useState(String(detail.summary.amountRemaining ?? detail.summary.overdueAmount))
   const [disputeReason, setDisputeReason] = React.useState("")
   const [nudgeFeedback, setNudgeFeedback] = React.useState<string | null>(null)
 
@@ -47,7 +47,7 @@ export function CaseInspectorDrawer({
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <span className="rq-pill rq-tabular">Overdue: ₹{detail.summary.overdueAmount.toLocaleString("en-IN")}</span>
+          <span className="rq-pill rq-tabular">Remaining: ₹{(detail.summary.amountRemaining ?? detail.summary.overdueAmount).toLocaleString("en-IN")}</span>
           <span className="rq-pill rq-tabular">{detail.summary.dpd} DPD ({detail.summary.dpdBucket})</span>
           <span className={`rq-pill ${detail.summary.isDefault ? "rq-pill-bad" : "rq-pill-good"}`}>
             {detail.summary.isDefault ? "Default Flagged" : "Active Watch"}
@@ -120,7 +120,7 @@ export function CaseInspectorDrawer({
           </label>
           <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem" }}>
             <span>Amount (INR)</span>
-            <input type="text" inputMode="numeric" required value={ptpAmount} onChange={(e) => setPtpAmount(e.target.value.replace(/\D/g, ""))} />
+            <input type="number" inputMode="decimal" min="0.01" step="0.01" max={detail.summary.amountRemaining ?? detail.summary.overdueAmount} required value={ptpAmount} onChange={(e) => setPtpAmount(e.target.value)} />
           </label>
           <button type="submit" className="rq-btn rq-btn-primary">
             Lock Promise-to-Pay

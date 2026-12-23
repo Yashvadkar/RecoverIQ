@@ -13,6 +13,8 @@ import {
 
 describe("corridorTimeline math & station registry", () => {
   afterAll(async () => {
+    ScrollTrigger.disable()
+    gsap.ticker.sleep()
     await new Promise((r) => setTimeout(r, 80))
   })
   it("normalizes legacy anchor hashes and unknown IDs deterministically", () => {
@@ -25,15 +27,15 @@ describe("corridorTimeline math & station registry", () => {
     expect(resolveStationKey("pricing")).toBe("pricing")
   })
 
-  it("allocates 12 contiguous slices ending with final snapTarget === 1", () => {
+  it("allocates 13 contiguous slices ending with final snapTarget === 1", () => {
     const allIds = CORRIDOR_STATION_CATALOG.map((s) => s.id)
     const layout = computeCorridorLayout(allIds)
 
-    expect(layout.slices).toHaveLength(12)
+    expect(layout.slices).toHaveLength(13)
     expect(layout.slices[0].dwellStartProgress).toBe(0)
     expect(layout.slices[0].dwellCenterProgress).toBe(0)
-    expect(layout.slices[11].dwellEndProgress).toBe(1)
-    expect(layout.slices[11].endProgress).toBe(1)
+    expect(layout.slices[12].dwellEndProgress).toBe(1)
+    expect(layout.slices[12].endProgress).toBe(1)
     expect(layout.snapTargets[0]).toBe(0)
     expect(layout.snapTargets[layout.snapTargets.length - 1]).toBe(1)
 
@@ -60,7 +62,7 @@ describe("corridorTimeline math & station registry", () => {
     const pillars = layout.slices.find((s) => s.id === "pillars")!
 
     expect(findActiveStationIndex(layout.slices, 0)).toBe(0)
-    expect(findActiveStationIndex(layout.slices, 1)).toBe(11)
+    expect(findActiveStationIndex(layout.slices, 1)).toBe(12)
     expect(findActiveStationIndex(layout.slices, pillars.dwellCenterProgress)).toBe(pillars.index)
     expect(findActiveFeatureBeat(pillars, pillars.beatCenters[0], 3)).toBe(0)
     expect(findActiveFeatureBeat(pillars, pillars.beatCenters[1], 3)).toBe(1)

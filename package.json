@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n landing,portal -c cyan,green \"npm run dev:landing\" \"npm run dev:portal\"",
+    "dev": "concurrently -n landing,portal -c cyan,green \"npm run dev:landing -- --mode paired\" \"npm run dev:portal -- --mode paired\"",
     "dev:landing": "vite --config apps/landing/vite.config.ts",
     "dev:portal": "vite --config apps/portal/vite.config.ts",
     "typecheck:landing": "tsc -p apps/landing/tsconfig.json --noEmit",
@@ -17,7 +17,7 @@
     "preview:landing": "vite preview --config apps/landing/vite.config.ts",
     "preview:portal": "vite preview --config apps/portal/vite.config.ts",
     "test": "vitest run",
-    "test:db": "vitest run tests/db/supabase_rls_triggers.test.ts",
+    "test:db": "vitest run tests/db --no-file-parallelism",
     "test:e2e": "playwright test",
     "sync:backend": "node scripts/sync-shubham-backend.mjs"
   },
@@ -30,6 +30,7 @@
     "react-router": "^7.5.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.52.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",

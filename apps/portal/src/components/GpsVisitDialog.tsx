@@ -19,7 +19,7 @@ export function GpsVisitDialog({
   }) => Promise<VisitSyncResult>
 }) {
   const dialogRef = React.useRef<HTMLDialogElement | null>(null)
-  const [outcome, setOutcome] = React.useState("met_borrower_follow_up")
+  const [outcome, setOutcome] = React.useState("met_borrower")
   const [busy, setBusy] = React.useState(false)
   const [result, setResult] = React.useState<VisitSyncResult | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -45,6 +45,7 @@ export function GpsVisitDialog({
   }
 
   const captureAndSubmit = async () => {
+    setResult(null)
     setBusy(true)
     setError(null)
     try {
@@ -61,10 +62,13 @@ export function GpsVisitDialog({
               accuracyM: Number(pos.coords.accuracy.toFixed(2)),
             }),
           () => resolve({}),
-          { enableHighAccuracy: false, timeout: 1500, maximumAge: 60000 },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
         )
       })
 
+      if (coords.lat === undefined || coords.lng === undefined) {
+        throw new Error("Location unavailable. Enable location access and retry the check-in.")
+      }
       const res = await onRecordCheckIn({
         caseId,
         lat: coords.lat,
@@ -95,10 +99,10 @@ export function GpsVisitDialog({
         <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.875rem" }}>
           <span>Visit Outcome</span>
           <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-            <option value="met_borrower_follow_up">Met Borrower — Follow-Up Agreed</option>
-            <option value="met_borrower_promised_part_pay">Met Borrower — Part Payment Promised</option>
-            <option value="address_locked_revisit">Premises Locked — Revisit Scheduled</option>
-            <option value="dispute_flagged">Borrower Disputed Charge</option>
+            <option value="met_borrower">Met Borrower — Follow-Up Agreed</option>
+            <option value="promise_made">Met Borrower — Part Payment Promised</option>
+            <option value="not_home">Premises Locked — Revisit Scheduled</option>
+            <option value="refused">Borrower declined</option>
           </select>
         </label>
 
@@ -107,9 +111,6 @@ export function GpsVisitDialog({
             <span className={`rq-pill ${result.queued ? "rq-pill-warn" : "rq-pill-good"}`}>
               {result.queued ? "Saved Offline to IndexedDB Outbox" : "Synced to Supabase Visits"}
             </span>
-            {result.fallbackGpsUsed ? (
-              <span className="rq-pill rq-pill-warn">Branch Centroid GPS Fallback Used</span>
-            ) : null}
             <small className="rq-tabular" style={{ color: "var(--rq-muted)" }}>
               Checked in at {new Date(result.checkedInAt).toLocaleString()} · Visit ID {result.id.slice(0, 8)}
             </small>

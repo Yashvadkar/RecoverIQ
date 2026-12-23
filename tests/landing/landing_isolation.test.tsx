@@ -35,6 +35,8 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
   it("exports HeroPreviewDashboard and links Staff Login & Next.js role routes to Shubham's local portal", () => {
     expect(typeof HeroPreviewDashboard).toBe("function")
     render(<App />)
+    expect(screen.getByText(/pilot requests are currently unavailable/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText("Work email")).toBeNull()
     const staffLinks = screen.getAllByRole("link", { name: /staff (login|portal)/i })
     expect(staffLinks.length).toBeGreaterThan(0)
     expect(staffLinks[0].getAttribute("href")).toBe("http://localhost:3000/login")
@@ -75,7 +77,34 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     expect(screen.getByText(/guard_paid_closed/i)).toBeInTheDocument()
   })
 
-  it("mounts 11 sequential [data-station] sections with unified hero-entry console stage, plus WaypointRail", () => {
+  it("keeps every case visible and assigns scores at the threshold to field recovery", () => {
+    const { container } = render(<App />)
+    const threshold = screen.getByLabelText("Field threshold")
+    const dots = container.querySelectorAll(".portfolio-dots circle")
+    expect(dots).toHaveLength(204)
+    const fieldCount = () => Array.from(dots).filter(dot => dot.getAttribute("fill") === "#f0cc79").length
+    fireEvent.change(threshold, { target: { value: "23" } })
+    expect(screen.getByTestId("escalation-channel")).toHaveTextContent("Field recovery")
+    const before = fieldCount()
+    fireEvent.change(threshold, { target: { value: "24" } })
+    expect(screen.getByTestId("escalation-channel")).toHaveTextContent("Digital self-cure")
+    expect(fieldCount()).toBeLessThan(before)
+    expect(container.querySelector(".portfolio-dots b:last-child")).toHaveTextContent("Field " + fieldCount() + " /")
+    expect(container.querySelectorAll(".riq-spot")).toHaveLength(5)
+  })
+
+  it("exposes only the selected architecture brief and wraps with arrow keys", () => {
+    const {container} = render(<App />)
+    const buttons = container.querySelectorAll(".iq-picker button")
+    expect(buttons).toHaveLength(4)
+    fireEvent.keyDown(buttons[0], {key:"ArrowLeft"})
+    expect(buttons[3]).toHaveAttribute("aria-pressed", "true")
+    expect(container.querySelectorAll(".iq-deck [inert]")).toHaveLength(3)
+    fireEvent.click(buttons[1])
+    expect(container.querySelector(".iq-deck .ttl-res-card:not([inert])")).toHaveTextContent("Analytics")
+  })
+
+  it("mounts 12 sequential [data-station] sections with unified hero-entry console stage, plus WaypointRail", () => {
     const { container } = render(<App />)
     const stations = Array.from(container.querySelectorAll("[data-station]")).map((el) =>
       el.getAttribute("data-station"),
@@ -83,6 +112,7 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     expect(stations).toEqual([
       "hero-entry",
       "benefits",
+      "journey",
       "pillars",
       "architecture-previews",
       "coverage",
@@ -96,6 +126,9 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
 
     const hero = container.querySelector('[data-station="hero-entry"]')!
     expect(hero.querySelector(".ttl-merged-console-wrap")).not.toBeNull()
+    expect(screen.queryByRole("button", {name: /^search$/i})).toBeNull()
+    fireEvent.keyDown(document, {key:"k", ctrlKey:true})
+    expect(screen.queryByPlaceholderText("Search RecoverIQ")).toBeNull()
     expect(container.querySelector(".ttl-root")?.getAttribute("data-merged-hero")).toBe("true")
     expect(screen.getByRole("navigation", { name: /section depth waypoints/i })).toBeInTheDocument()
   })
@@ -119,8 +152,19 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
 
     try {
       const { unmount } = render(<App />)
-      fireEvent.click(screen.getByRole("button", { name: /04 simulator/i }))
+      fireEvent.click(screen.getByRole("button", { name: /05 simulator/i }))
       expect(scrollSpy).toHaveBeenCalled()
+
+      const steps = within(screen.getByRole("group", { name: "Core pillars" })).getAllByRole("button")
+      expect(steps).toHaveLength(3)
+      fireEvent.click(steps[2])
+      expect(steps[2]).toHaveAttribute("aria-pressed", "true")
+      expect(document.querySelector(".ttl-stage-layer[data-on] .ttl-scene-report")).toBeTruthy()
+      expect(document.querySelectorAll(".ttl-stage-layer[inert]")).toHaveLength(2)
+      fireEvent.keyDown(steps[2], { key: "ArrowLeft" })
+      expect(steps[1]).toHaveFocus()
+      expect(steps[1]).toHaveAttribute("aria-pressed", "true")
+      expect(document.querySelector(".ttl-stage-layer[data-on] .ttl-scene-phone")).toBeTruthy()
 
       scrollSpy.mockClear()
       const dpdSlider = screen.getByRole("slider", { name: /days past due/i })
@@ -165,6 +209,34 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     }
   })
 
+  it("shows a pilot confirmation only after the request succeeds", async () => {
+    const submit = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const { container } = render(<RecoverIQLanding onGetStarted={submit} />)
+    const form = container.querySelector("form.ttl-cta-row")!
+    fireEvent.submit(form)
+    fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "test@example.org" } })
+    fireEvent.submit(form)
+    expect(await screen.findByText(/didn't go through/)).toBeInTheDocument()
+    expect(screen.queryByText(/Pilot request received/)).toBeNull()
+    fireEvent.submit(form)
+    expect(await screen.findByText(/Pilot request received/)).toBeInTheDocument()
+    expect(submit).toHaveBeenCalledWith("test@example.org")
+  })
+
+  it("does not start scroll animations for reduced motion on the first render", () => {
+    const original = window.matchMedia
+    const spy = vi.spyOn(ScrollTrigger, "create")
+    window.matchMedia = (query) => ({ ...original(query), matches: true })
+    try {
+      const { unmount } = render(<RecoverIQLanding />)
+      expect(spy).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      window.matchMedia = original
+      spy.mockRestore()
+    }
+  })
+
   it("preserves footer right clearance CSS and avoids ScrollTrigger rebuild on internal state updates", async () => {
     const origMatch = window.matchMedia
     const origScrollTo = window.scrollTo
@@ -184,7 +256,7 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     const refreshSpy = vi.spyOn(ScrollTrigger, "refresh")
     try {
       const { container, unmount } = render(<RecoverIQLanding pricing={null} />)
-      const styleText = container.querySelector("style")?.textContent ?? ""
+      const styleText = fs.readFileSync("apps/landing/src/components/RecoverIQLanding.css", "utf8")
       expect(styleText).not.toContain(".ttl-foot{border-top:0;padding:20px 0 0}")
       expect(styleText).toContain(".ttl-foot{border-top:0;padding-top:20px;padding-bottom:0}")
       expect(styleText).not.toMatch(/\.ttl-station-inner[^}]*overscroll-behavior/)
