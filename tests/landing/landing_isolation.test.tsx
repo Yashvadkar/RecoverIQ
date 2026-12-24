@@ -77,20 +77,20 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
     expect(screen.getByText(/guard_paid_closed/i)).toBeInTheDocument()
   })
 
-  it("keeps every case visible and assigns scores at the threshold to field recovery", () => {
+  it("starts on Case 01 with the original calculator and no tour controls", () => {
     const { container } = render(<App />)
-    const threshold = screen.getByLabelText("Field threshold")
-    const dots = container.querySelectorAll(".portfolio-dots circle")
-    expect(dots).toHaveLength(204)
-    const fieldCount = () => Array.from(dots).filter(dot => dot.getAttribute("fill") === "#f0cc79").length
-    fireEvent.change(threshold, { target: { value: "23" } })
-    expect(screen.getByTestId("escalation-channel")).toHaveTextContent("Field recovery")
-    const before = fieldCount()
-    fireEvent.change(threshold, { target: { value: "24" } })
-    expect(screen.getByTestId("escalation-channel")).toHaveTextContent("Digital self-cure")
-    expect(fieldCount()).toBeLessThan(before)
-    expect(container.querySelector(".portfolio-dots b:last-child")).toHaveTextContent("Field " + fieldCount() + " /")
-    expect(container.querySelectorAll(".riq-spot")).toHaveLength(5)
+    expect(container.querySelector(".ttl-case-tabs [aria-pressed=true]")).toHaveTextContent("Case 01")
+    expect(screen.queryByLabelText("Field threshold")).toBeNull()
+    expect(screen.queryByText(/included in pilot sandbox/i)).toBeNull()
+    expect(container.querySelectorAll(".ttl-sim input")).toHaveLength(2)
+    expect(container.querySelectorAll(".portfolio-dots circle")).toHaveLength(204)
+    expect(container.querySelector(".ttl-score")).toHaveTextContent("23")
+    fireEvent.click(within(container.querySelector<HTMLElement>(".ttl-sim")!).getByText("High risk"))
+    expect(container.querySelector(".ttl-score")).toHaveTextContent("91")
+    expect(container.querySelector(".riq-spot")).toBeNull()
+    expect(screen.queryByText(/guided tour/i)).toBeNull()
+    expect(screen.getByLabelText("Monthly overdue portfolio")).toBeInTheDocument()
+    expect(container.querySelectorAll(".ttl-dots i")).toHaveLength(500)
   })
 
   it("exposes only the selected architecture brief and wraps with arrow keys", () => {
@@ -118,9 +118,9 @@ describe("apps/landing isolation & getlayers.ai upgrades", () => {
       "coverage",
       "pricing",
       "faq",
-      "cta",
       "operating",
       "resources",
+      "cta",
       "footer",
     ])
 

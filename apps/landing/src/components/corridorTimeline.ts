@@ -55,9 +55,9 @@ export const CORRIDOR_STATION_CATALOG: readonly StationMeta[] = [
   { id: "coverage", label: "Compliance" },
   { id: "pricing", label: "Model" },
   { id: "faq", label: "FAQ" },
-  { id: "cta", label: "Pilot" },
   { id: "operating", label: "Stack" },
   { id: "resources", label: "Briefs" },
+  { id: "cta", label: "Pilot" },
   { id: "footer", label: "Footer" },
 ] as const
 

@@ -2,6 +2,29 @@
 
 Run `npm ci` and `npm run dev` to start the paired landing page on port 5173 and the Vite staff portal on 5174. Paired mode sends staff links to the companion Next.js portal on port 3001. Start that project with `npm run dev -- --port 3001`. The Vite portal on 5174 remains available for separate testing. Use `npm run dev:landing` to work with a separate Next.js portal. Standalone and production builds read `VITE_PORTAL_URL` and `VITE_PORTAL_KIND` from the landing app environment.
 
+## Website and portal links
+
+The public homepage runs in `apps/landing`. The Next.js portal owns sign-in, staff dashboards and borrower links. Configure the two deployments together.
+
+| App | Variable | Expected value |
+| --- | --- | --- |
+| Landing | `VITE_PORTAL_KIND` | `nextjs` |
+| Landing | `VITE_PORTAL_URL` | The Next.js portal origin |
+| Next.js | `NEXT_PUBLIC_LANDING_URL` | The Vite public homepage URL |
+| Landing | `VITE_PILOT_REQUEST_URL` | Optional enquiry endpoint. Leave unset for demo mode. |
+
+For local paired development, set `NEXT_PUBLIC_LANDING_URL=http://localhost:5173/` in the companion Next.js environment. Set `DEMO_MODE=true` only for local synthetic borrower previews. Restart the server after changing its environment. The demo URLs in the Products menu only appear in paired development.
+
+Signed-out visitors to the configured portal root should reach the public site. The Next.js fallback page remains available when the destination is missing or points to the same root. Authenticated staff should still reach their role home. Test a direct borrower link separately.
+
+## Local acceptance checks
+
+1. Run `npm.cmd run build:all` in RecoverQ and `npm.cmd run build` in RecoverIQ-nextjs. Run `npm.cmd test -- --run tests/landing tests/portal --maxWorkers=2` in RecoverQ.
+2. On mobile, expand the console, open Cases, choose a sample account and follow its link to the matching day. Check that the compact pillars show one panel at a time.
+3. Adjust days past due and missed EMIs in the simulator. Check the recommended channel changes. In Compliance, move the monthly portfolio slider and check the estimates and capacity dots.
+4. Open a shared gallery URL ending in `?brief=2`. Analytics should be selected. Verify arrow keys, dialog dismissal and navigation to the closing invitation.
+5. In an isolated staff test environment, verify city and status filters, branch capacity previews, regional factor changes, executive ageing shares and role filters. Check that results stay within each user's permitted scope.
+
 ## Release order
 
 1. Apply the pending migrations, including `20261221090000_portal_integrity.sql`. The regional dashboard uses the new invoker-rights view. The branch function uses the new escalation RPC. Schedule the existing `sweep_promises` job in the backend so that past-due promises are evaluated against actual payments.

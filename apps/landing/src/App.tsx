@@ -24,17 +24,18 @@ export default function App() {
       fund={`Retail & MSME Portfolio · ${BACKEND_CONTRACT_SPEC.demoDataset.totalCases} Cases`}
       nav={{
         products: [
-          { label: "Risk Scoring", text: "Deterministic & AI-assisted scoring with explainable reasons.", href: "#features" },
-          { label: "Field & Digital", text: "GPS check-ins, Sarvam voice notes & capped SMS/Email PayLinks.", href: "#field" },
+          { label: "Recovery simulator", text: "Explore how days overdue and missed EMIs affect routing.", href: "#architecture-previews" },
+          { label: "Risk Scoring", text: "See what contributes to a case score.", href: "#features" },
+          { label: "Field & Digital", text: "Explore visits, voice notes and payment links.", href: "#field" },
           ...(import.meta.env.DEV && import.meta.env.MODE === "paired" ? [
             { label: "Borrower portal demo", text: "View a sample account, receipts and support options.", href: PORTAL_TARGETS.baseUrl + "/p/demo" },
             { label: "Digital self-cure demo", text: "Preview payment, a promise to pay or hardship support.", href: "http://localhost:5174/pay/demo" },
           ] : []),
-          { label: "Compliance & Audit", text: "08:00-19:00 IST contact rules & verify_audit_chain() proof.", href: "#coverage" },
+          { label: "Compliance & Audit", text: "Explore portfolio capacity and contact rules.", href: "#coverage" },
         ],
         links: [
           { label: "Platform", href: "#pricing" },
-          { label: "Architecture", href: "#resources" },
+          { label: "Architecture", href: "#operating" },
           { label: "FAQ", href: "#faq" },
         ],
         login: { label: "Staff Login", href: PORTAL_TARGETS.loginUrl },
@@ -96,25 +97,25 @@ export default function App() {
         ],
       }}
       pricing={{
-        label: "Business Model",
-        price: "B2B SaaS",
-        unit: "Recovery-as-a-Platform for Banks & NBFCs",
-        intro: "Tiered licensing & enterprise integrations with zero operational silos:",
+        label: "Deployment",
+        price: "One platform",
+        unit: "for banks and NBFCs",
+        intro: "Explore how teams use one shared record at each scale.",
         items: [
-          "Least-privilege RBAC across Agent (/agent), Manager (/manager) & Executive (/executive)",
+          "Each role sees only the case details it needs.",
           "Payment links settled exclusively after verified Razorpay webhook confirmation",
-          "L1/Executive risk weight learning loop (propose_risk_weights & review_weight_proposal)",
+          "Regional heads propose scoring changes for executive review.",
         ],
         addon: {
-          title: "System Architecture: Split Vite Landing + Next.js Operations Portal · Supabase PostgreSQL 17",
+          title: "How the platform connects",
           text: "Backed by Postgres 17 RLS, verify_audit_chain() hash-chained audit logs, Sarvam multilingual STT, and shared typed contracts across every recovery track.",
         },
-        annual: 1800,
+        annual: null,
         note: "Designed by Team Aether (Shubham Honyalkar, Purab Bandathe, Kunal Jadhav, Yash Vadkar) for Quasar 5.0.",
       }}
       faq={{
         label: "FAQ",
-        title: "Problem statement\n& *platform* details",
+        title: "Common *questions*",
         contact: "team.aether@recoveriq.in",
         items: [
           {
@@ -147,11 +148,11 @@ export default function App() {
         title: "One case. One trail.\n*Full* visibility.",
         text: `From a single branch pilot across ${BACKEND_CONTRACT_SPEC.demoDataset.cityCount} demo cities to multi-region NBFC scale.`,
         button: "Request pilot",
-        secondary: { label: "View architecture", href: "#resources" },
+        secondary: { label: "Try simulator", href: "#architecture-previews" },
       }}
       operating={{
-        title: "Modular, auditable\n*shared-record* stack",
-        text: "Supabase PostgreSQL 17 RLS, Sarvam STT, Razorpay webhooks, and verify_audit_chain() SHA-256 audit governance.",
+        title: "Four layers.\nOne *case record.*",
+        text: "Select a layer to see how a case moves from the team’s screen to its shared history.",
         link: { label: "Explore system & market landscape", href: "#resources" },
       }}
       resources={{
@@ -197,7 +198,7 @@ export default function App() {
             links: [
               { label: "PS-001 · FinTech", href: "#faq" },
               { label: "VPPCOE & VA", href: "#resources" },
-              { label: "Business Model", href: "#pricing" },
+              { label: "Deployment options", href: "#pricing" },
             ],
           },
         ],

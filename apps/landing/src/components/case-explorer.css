@@ -1,0 +1,67 @@
+.journey-scenarios, .journey-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.journey-scenarios {
+  background: var(--ttl-paper);
+  border: 1px solid var(--ttl-rule);
+  width: fit-content;
+  border-radius: 23px;
+  padding: 4px;
+  margin: 0 0 18px;
+}
+.journey-scenarios button, .journey-controls button {
+  border-radius: 20px;
+  padding: 7px 14px;
+  min-height: 34px;
+}
+.journey-scenarios button[aria-pressed=true], .journey-controls button:last-child {
+  background: var(--ttl-accent);
+  color: var(--ttl-accent-ink);
+}
+.journey-controls { justify-content: space-between; grid-column: 1 / -1 }
+.journey-controls button { border: 1px solid var(--ttl-rule) }
+.journey-controls button:disabled { color: var(--ttl-muted); cursor: default }
+.journey-scenarios button[aria-pressed=false]:hover {
+  background: #ede5ca;
+  color: #464022;
+}
+.ttl-root:not([data-corridor]) .ttl-feat:not([data-on]) { display: none }
+.ttl-root .ttl-previews-sec, .ttl-root .ttl-feats { scroll-margin-top: 66px }
+.ttl-root[data-corridor="on"] .ttl-previews-sec .ttl-station-inner {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media(prefers-reduced-motion:reduce) {
+  .ttl-root .ttl-score-arc { transition: none }
+}
+@media (min-width:900px) and (max-height:860px) {
+  .ttl-root .ttl-journey h2 { margin: 6px 0 14px }
+  .ttl-root .journey-case { padding: 22px }
+}
+@media (max-width:899px) {
+  .ttl-root .ttl-journey, .ttl-root .ttl-feats { padding-block: 44px; height: auto }
+  .ttl-root .ttl-journey .ttl-station-inner { position: static }
+  .ttl-root .ttl-feat-label { margin-bottom: 24px }
+  .ttl-root .ttl-feat { padding-bottom: 0 }
+  .journey-scenarios { width: 100%; gap: 2px }
+  .journey-scenarios button { flex: 1; min-height: 44px; padding: 4px; font-size: 12px }
+  .ttl-root .journey-rail { display: flex; justify-content: space-between; align-items: center }
+  .ttl-root .journey-rail>i { display: none }
+  .ttl-root .journey-rail::before {
+    content: "";
+    position: absolute;
+    inset-inline: 20px;
+    height: 2px;
+    background: var(--ttl-rule);
+    z-index: -1;
+  }
+  .ttl-root .journey-rail button b { width: 42px; height: 42px }
+  .journey-rail button span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+  .journey-controls button, .ttl-root .ttl-sim-presets button { min-height: 42px }
+}
+@media (max-width:520px) {
+  .ttl-root .ttl-sim-presets button { flex: 1; padding: 5px }
+}

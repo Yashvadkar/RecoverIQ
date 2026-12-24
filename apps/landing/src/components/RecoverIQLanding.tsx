@@ -1,12 +1,14 @@
 "use client"
 
 import "./RecoverIQLanding.css"
+import { ArchitectureStack, DeploymentScope, BriefLink } from "./ProductExplorers"
+import "./product.css"
 import * as React from "react"
 import { useLandingMedia } from "./useLandingMedia"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { RecoveryJourney } from "./RecoveryJourney"
-import { computeSimulatedRisk, EscalationMeterSection } from "./EscalationMeterSection"
+import { computeSimulatedRisk, EscalationMeterSection, sampleAccounts } from "./EscalationMeterSection"
 import { HalftoneSentimentCard } from "./HalftoneSentimentCard"
 import { AuditLatticePreview } from "./AuditLatticePreview"
 import { WaypointRail } from "./WaypointRail"
@@ -699,6 +701,7 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
     }
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        boxRef.current?.querySelector<HTMLButtonElement>(sheet ? ".ttl-burger" : ".ttl-prod button")?.focus()
         setMenuMode("closed")
         setSheet(false)
       }
@@ -735,6 +738,7 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
           {products.length ? (
             <div
               className="ttl-prod"
+              onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) setMenuMode("closed")}}
               onMouseEnter={() => setMenuMode((m) => (m === "pinned" ? "pinned" : "hover"))}
               onMouseLeave={() => setMenuMode((m) => (m === "hover" ? "closed" : m))}
             >
@@ -746,7 +750,7 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
               >
                 Products <Icon d={I.down} size={13} className="ttl-caret" />
               </button>
-              <div className="ttl-prod-panel" data-open={open || undefined}>
+              <div className="ttl-prod-panel" inert={!open} data-open={open || undefined}>
                 {products.map((p, i) => (
                   <a key={p.label} href={p.href ?? "#"} className="ttl-prod-item" onClick={close(p.href)} tabIndex={open ? 0 : -1}>
                     <span className="ttl-prod-ic">
@@ -782,7 +786,7 @@ const Nav = React.memo(function Nav({ brand, logo, nav, go, scrolled }: { brand:
             <Icon d={sheet ? I.close : I.menu} size={18} />
           </button>
         </div>
-        <div className="ttl-sheet" data-open={sheet || undefined}>
+        <div className="ttl-sheet" inert={!sheet} data-open={sheet || undefined}>
           {[...products.map((p) => ({ label: p.label, href: p.href })), ...(nav.links ?? []), ...(nav.login ? [nav.login] : []), ...(nav.cta ? [nav.cta] : [])].map((l) => (
             <a key={l.label} href={l.href ?? "#"} onClick={close(l.href)} tabIndex={sheet ? 0 : -1}>
               {l.label}
@@ -826,29 +830,16 @@ function Dashboard(props: {
   onConfirm: (t: TtlTransfer) => Promise<boolean>
 }) {
   const { accounts, activity, colors, reduced } = props
-  const tourDialog = React.useRef<HTMLDialogElement>(null)
-  const [tourStep,setTourStep] = React.useState(0)
-  const tour = [
-    ["Risk scoring","91 / 100","96 days overdue and four missed instalments put the sample account above the field threshold of 60. Try changing that threshold in the simulator."],
-    ["Case assignment","Pune / Zone 4","High-risk cases go to a local agent by PIN code. Lower-risk borrowers can use a payment link. Open Cases to inspect the queue."],
-    ["Collection trends","1M / 3M / 1Y","Choose a period above the graph to compare recovery trends. The percentage below the portfolio total follows the same period."],
-    ["Borrower payments","Gateway receipt","A payment link starts the process. A confirmed gateway event updates the recovered amount and creates a receipt."],
-    ["Audit verification","Case history","Open Audit trail to follow the event sequence. The audit chain links records so staff can check for changes."],
-  ]
-  function openTour(index:number) {
-    setTourStep(index)
-    tourDialog.current?.showModal()
-  }
-  function hotspot(index:number) {
-    return <button type="button" className="riq-spot" aria-label={"Explain " + tour[index][0]}
-      title={tour[index][0]} onClick={()=>openTour(index)}>{index+1}</button>
-  }
+  const caseDialog = React.useRef<HTMLDialogElement>(null)
+  const [sample, setSample] = React.useState(PREVIEW_CASES[0])
   const [view, setView] = React.useState("overview" as View)
   const [caseFilter, setCaseFilter] = React.useState("All")
   const openView = (next: View) => {
     setCaseFilter("All")
     setView(next)
   }
+  const [expanded,setExpanded] = React.useState(false)
+  const [point,setPoint] = React.useState<number|null>(null)
   const [range, setRange] = React.useState(0)
   const [focus, setFocus] = React.useState("" as string)
   const [from, setFrom] = React.useState(accounts[1]?.id ?? accounts[0]?.id ?? "")
@@ -915,22 +906,19 @@ function Dashboard(props: {
   ]
 
   return (
-    <div className="ttl-dash">
-      <dialog ref={tourDialog} className="riq-tour" aria-label="Guided console tour">
-        <header>CONSOLE TOUR / 0{tourStep+1} OF 05
-          <button type="button" onClick={()=>tourDialog.current?.close()}>Close</button>
+    <div className="ttl-dash" data-compact={view==="overview" && !expanded || undefined}>
+      <dialog ref={caseDialog} className="iq-case-dialog iq-case" aria-label="Sample case detail">
+        <header>SAMPLE CASE · {sample.city}
+          <button type="button" onClick={()=>caseDialog.current?.close()}>Close</button>
         </header>
-        <div role="status" key={tourStep}>
-          <h2>{tour[tourStep][0]}</h2>
-          <strong>{tour[tourStep][1]}</strong>
-          <p>{tour[tourStep][2]}</p>
-        </div>
-        <footer>
-          <button type="button" disabled={!tourStep} onClick={()=>setTourStep(tourStep-1)}>Back</button>
-          <button type="button" onClick={()=>tourStep===tour.length-1?tourDialog.current?.close():setTourStep(tourStep+1)}>
-            {tourStep===tour.length-1?"Finish tour":"Next step"}
-          </button>
-        </footer>
+        <h2>Account •••• {sample.id}</h2>
+        <strong>{formatMoney(sample.amount)} overdue</strong>
+        <ol>
+          <li>Account added to the {sample.city} queue</li>
+          <li>{sample.track === "Field" ? "Routed to a local field agent" : "Routed to digital follow-up"}</li>
+          <li><b>{sample.due}</b> · {sample.next}</li>
+        </ol>
+        <footer><button type="button" onClick={()=>{caseDialog.current?.close();openView("followups");setCaseFilter(sample.due)}}>View {sample.due.toLowerCase()}’s follow-ups →</button></footer>
       </dialog>
       <aside className="ttl-side">
         <div className="ttl-side-brand">
@@ -998,11 +986,11 @@ function Dashboard(props: {
                 ))}
               </div>
               {PREVIEW_CASES.filter(row => caseFilter === "All" || row.track === caseFilter || row.due === caseFilter).map(row => (
-                <div className="ttl-sample-row" key={row.id}>
-                  <div><b>•••• {row.id}</b><small>{row.city}</small></div>
-                  <div>{row.next}<small>{row.track} recovery</small></div>
-                  <b>{view === "cases" ? formatMoney(row.amount) : row.due}</b>
-                </div>
+                <button type="button" className="ttl-sample-row" key={row.id} aria-haspopup="dialog" onClick={()=>{setSample(row);caseDialog.current?.showModal()}}>
+                  <span><b>•••• {row.id}</b><small>{row.city}</small></span>
+                  <span>{row.next}<small>{row.track} recovery</small></span>
+                  <b>{view === "cases" ? formatMoney(row.amount) : row.due} ↗</b>
+                </button>
               ))}
               <div className="ttl-recent-head">
                 <small>Sample cases · Contact window 08:00–19:00 IST</small>
@@ -1013,8 +1001,8 @@ function Dashboard(props: {
             <>
               <div className="ttl-ov-head">
                 <div>
-                  <div className="riq-overview"><h3 className="ttl-h3">Overview</h3><button type="button" onClick={()=>openTour(0)}>Take a guided tour</button></div>
-                  <div className="ttl-k">Portfolio value {hotspot(0)}</div>
+                  <h3 className="ttl-h3">Overview</h3>
+                  <div className="ttl-k">Portfolio value </div>
                   <div className="ttl-total">{formatMoney(eased[0])}</div>
                   <div className="ttl-delta">
                     <span>{RANGES[range].delta}</span> recovery rate {RANGES[range].label === "1Y" ? "past year" : RANGES[range].label === "3M" ? "past quarter" : "past month"}
@@ -1022,7 +1010,7 @@ function Dashboard(props: {
                 </div>
                 <div className="ttl-spark">
                   <div className="ttl-spark-header">
-                    <span>Recovery trend {hotspot(2)}</span>
+                    <span>{point===null ? "Recovery trend" : "Index "+Math.round(spark[point]*100)} </span>
                     <div className="ttl-seg" role="tablist" aria-label="Range">
                     {RANGES.map((r, i) => (
                       <button key={r.label} type="button" role="tab" aria-selected={range === i} onClick={() => setRange(i)}>
@@ -1031,7 +1019,10 @@ function Dashboard(props: {
                     ))}
                   </div>
                   </div>
-                  <svg className="ttl-svg ttl-spark-svg" viewBox="0 0 300 84" width="300" height="84" preserveAspectRatio="none" aria-hidden="true">
+                  <svg onPointerMove={e=>{
+                    const rect=e.currentTarget.getBoundingClientRect()
+                    setPoint(Math.round(clamp((e.clientX-rect.left)/rect.width,0,1)*(spark.length-1)))
+                  }} onPointerLeave={()=>setPoint(null)} className="ttl-svg ttl-spark-svg" viewBox="0 0 300 84" width="300" height="84" preserveAspectRatio="none" aria-hidden="true">
                     <defs>
                       <linearGradient id={gid + "a"} x1="0" x2="0" y1="0" y2="1">
                         <stop offset="0" stopColor="var(--ttl-gold)" stopOpacity="0.28" />
@@ -1040,11 +1031,16 @@ function Dashboard(props: {
                     </defs>
                     <path stroke="var(--ttl-rule)" strokeDasharray="3 4" d="M0 12H300M0 42H300M0 72H300" />
                     <path d={path.area} fill={"url(#" + gid + "a)"} />
-                    <path d={path.line} fill="none" stroke="var(--ttl-gold)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                    {point!==null && <line x1={300*point/(spark.length-1)} x2={300*point/(spark.length-1)} y1="0" y2="84" stroke="currentColor" strokeDasharray="3 3"/>}
+                    <path key={range} className="iq-trend" pathLength="1" d={path.line} fill="none" stroke="var(--ttl-gold)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                     <circle cx="300" cy={path.endY} r="4" fill="var(--ttl-gold)" stroke="white" strokeWidth="1.5" />
                   </svg>
                 </div>
               </div>
+              <input type="range" className="ttl-sr-only iq-inspect" min={0} max={spark.length-1} aria-label="Inspect recovery index, last point equals 100"
+                value={point??spark.length-1} aria-valuetext={String(Math.round(spark[point??spark.length-1]*100))}
+                onFocus={()=>setPoint(spark.length-1)} onBlur={()=>setPoint(null)} onChange={e=>setPoint(+e.target.value)}/>
+              <button className="iq-full" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded ? "Collapse console ↑" : "Explore full console ↓"}</button>
               <div className="ttl-accs">
                 {accounts.map((a, i) => (
                   <button key={a.id} type="button" className="ttl-acc" data-on={focus === a.id || undefined} data-dim={(focus && focus !== a.id) || undefined} onClick={() => startMove(a.id)}>
@@ -1060,12 +1056,12 @@ function Dashboard(props: {
               </div>
               <div className="ttl-recent">
                 <div className="ttl-recent-head">
-                  <b>Recent case events {hotspot(3)}</b>
+                  <b>Recent case events </b>
                   <span className="ttl-recent-links">
                     <button type="button" className="ttl-link" onClick={() => openView("cases")}>
                       Inspect cases →
                     </button>
-                    {hotspot(4)}<button type="button" className="ttl-link" onClick={() => setView("activity")}>
+                    <button type="button" className="ttl-link" onClick={() => setView("activity")}>
                       Audit trail
                     </button>
                   </span>
@@ -1082,7 +1078,7 @@ function Dashboard(props: {
               </div>
               <div className="ttl-break">
                 <div className="ttl-break-head">
-                  <b>Channel allocation {hotspot(1)}</b>
+                  <b>Channel allocation </b>
                   <span>Exposure across recovery tracks</span>
                 </div>
                 <div className="ttl-bar" onMouseLeave={() => setTip(-1)}>
@@ -1290,14 +1286,10 @@ function FlowCard({ title, amount, note, from, to, flash }: { title: string; amo
 
 /* ------------------------------------------------------------------ feature scenes */
 
-const SAMPLE_CASES = [
-  { id: "01", days: 24, missed: 1 },
-  { id: "02", days: 60, missed: 2 },
-  { id: "03", days: 96, missed: 4 },
-]
+const SAMPLE_CASES = sampleAccounts.map((account, i) => ({ ...account, id: String(i + 1).padStart(2, "0") }))
 
 function SceneSetup() {
-  const [selected, setSelected] = React.useState(2)
+  const [selected, setSelected] = React.useState(0)
   const item = SAMPLE_CASES[selected]
   const { risk, band, channel } = computeSimulatedRisk(item.days, item.missed)
   const field = channel === "field"
@@ -1324,7 +1316,6 @@ function SceneSetup() {
             <b>{band[0].toUpperCase() + band.slice(1)} risk</b>
           </div>
           <div className="ttl-risk-track" aria-hidden="true"><i style={{ width: risk + "%" }} /></div>
-          <div className="ttl-threshold-note">Field threshold · 60</div>
           <div className="ttl-route-choice" key={item.id}>
             <Icon d={field ? I.network : I.swap} size={24} />
             <span><b>{field ? "Field recovery" : "Digital self-cure"}</b>
@@ -1546,7 +1537,6 @@ const Coverage = React.memo(function Coverage({ title, limit, perBank, items, re
   const lit = Math.round((c.covered / limit) * DOTS)
   const shown = useTween([c.covered * 0.62, Math.max(1, Math.round(c.banks * 0.35)), c.covered * 0.18], reduced, 700)
   const pos = positionOf(deposit, min, max)
-  const used = Math.round(lit / DOTS * 100)
   return (
     <section className="ttl-sec ttl-cov ttl-corridor-station" data-sec="coverage" data-station="coverage">
       <div className="ttl-station-inner">
@@ -1601,14 +1591,13 @@ const Coverage = React.memo(function Coverage({ title, limit, perBank, items, re
               <p className="ttl-fine">Low-risk cases resolve via frequency-capped SMS &amp; email payment links (WhatsApp roadmap); high-risk cases route to pin-code field agents.</p>
             </div>
             <div className="ttl-dots-wrap">
-              <div className="ttl-capacity-label"><span>Automation capacity</span><b>{used}%</b></div>
               <div className="ttl-dots" role="img" aria-label={lit + " of " + DOTS + " portfolio capacity units active"}>
                 {Array.from({ length: DOTS }, (_, i) => (
-                  <i key={i} data-on={i < lit || undefined} style={{ "--wave": ((i % 50) * 3 + Math.floor(i / 50) * 12) + "ms" } as React.CSSProperties} />
+                  <i key={i} data-on={i < lit || undefined} style={{ transitionDelay: reduced ? "0ms" : Math.min(i, 400) * 1.4 + "ms" }} />
                 ))}
               </div>
               <p className="ttl-fine">
-                {lit} of {DOTS} units in use. {c.excess > 0 ? formatCompact(c.excess) + " above simulated capacity." : "Each dot represents " + formatCompact(limit / DOTS) + " of portfolio capacity."}
+                Each node represents automated risk-scoring &amp; compliance capacity scaling from a single branch pilot to multi-region NBFC rollout.
               </p>
             </div>
           </div>
@@ -1640,6 +1629,7 @@ function Pricing({ p, reduced, stationActive }: { p: NonNullable<TealTreasuryLan
             <p className="ttl-price-intro" data-ttl-rise>
               {p.intro ?? "One annual all-in fee that includes:"}
             </p>
+            <DeploymentScope/>
             <ul className="ttl-price-list">
               {(p.items ?? DEFAULT_PRICING_ITEMS).map((t) => (
                 <li key={t} data-ttl-rise>
@@ -1704,6 +1694,13 @@ function Pricing({ p, reduced, stationActive }: { p: NonNullable<TealTreasuryLan
 
 function Faq({ f, stationActive }: { f: NonNullable<TealTreasuryLandingProps["faq"]>; stationActive?: boolean }) {
   const items = f.items ?? DEFAULT_FAQ
+  const [query, setQuery] = React.useState("")
+  const [topic, setTopic] = React.useState("All")
+  const topics = ["All", "Recovery", "Field", "Privacy"]
+  const matches = items.filter(it=>{
+    const category = /privacy|retention/i.test(it.q) ? "Privacy" : /field|voice/i.test(it.q) ? "Field" : "Recovery"
+    return (topic==="All" || category===topic) && (it.q+" "+it.a).toLowerCase().includes(query.trim().toLowerCase())
+  })
   const contact = f.contact ?? "team.aether@recoveriq.in"
   return (
     <section className="ttl-sec ttl-faq ttl-corridor-station" data-sec="faq" data-station="faq" aria-labelledby="ttl-faq-heading">
@@ -1714,9 +1711,16 @@ function Faq({ f, stationActive }: { f: NonNullable<TealTreasuryLandingProps["fa
             <h2 id="ttl-faq-heading" className="ttl-h2 ttl-faq-title" data-ttl-rise>
               <Marked text={f.title ?? "Everything you\nneed to know"} />
             </h2>
+            <div className="iq-search">
+              <input type="search" aria-label="Search FAQs" placeholder="Search questions and answers" value={query} onChange={e=>setQuery(e.target.value)}/>
+              <div className="iq-options" role="group" aria-label="FAQ topic">
+                {topics.map(t=><button key={t} type="button" onClick={()=>setTopic(t)} aria-pressed={topic===t}>{t}</button>)}
+              </div>
+            </div>
             <div className="ttl-faq-list">
-              {items.map((it) => (
-                <details key={it.q} data-ttl-rise>
+              {!matches.length && <p role="status">No results. <button className="iq-toggle" type="button" onClick={()=>{setTopic("All");setQuery("")}}>Clear filters</button></p>}
+              {matches.map((it) => (
+                <details key={it.q} name="recoveriq-faq">
                   <summary>
                     <span>{it.q}</span>
                     <span className="ttl-plus" aria-hidden="true">
@@ -1782,6 +1786,7 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
   }, [reduced])
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (state === "sending" || state === "done") return
     if (!open) {
       setOpen(true)
       setTimeout(() => inputRef.current?.focus(), reduced ? 0 : 420)
@@ -1813,7 +1818,7 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
               {!onGetStarted ? (
                 <div className="ttl-cta-row">
                   <p>Demo only. Pilot requests are currently unavailable.</p>
-                  <a className="ttl-btn ttl-btn-glass" href="#resources" onClick={go("#resources")}>View architecture</a>
+                  <a className="ttl-btn ttl-btn-glass" href="#architecture-previews" onClick={go("#architecture-previews")}>Try simulator</a>
                 </div>
               ) : state === "done" ? (
                 <div className="ttl-cta-done" role="status">
@@ -1837,6 +1842,8 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
                         if (state !== "sending") setState("idle")
                       }}
                       tabIndex={open ? 0 : -1}
+                      autoComplete="email" disabled={state === "sending"}
+                      onBlur={()=>{if(state === "idle" && email && !isEmail(email)) setState("invalid")}}
                       aria-label="Work email"
                       aria-invalid={state === "invalid" || undefined}
                     />
@@ -1872,48 +1879,6 @@ function Cta({ c, brand, onGetStarted, openSignal, reduced, go, stationActive }:
     </section>
   )
 }
-
-function Dial() {
-  const ticks = Array.from({ length: 72 }, (_, i) => i)
-  return (
-    <svg className="ttl-svg ttl-dial" viewBox="0 0 320 320" width="320" height="320" aria-hidden="true">
-      <circle cx="160" cy="160" r="152" fill="none" stroke="var(--ttl-deep-muted)" strokeOpacity="0.35" />
-      <g className="ttl-dial-ticks">
-        {ticks.map((i) => {
-          const a = (i / ticks.length) * Math.PI * 2
-          const long = i % 6 === 0
-          const r1 = long ? 128 : 136
-          return (
-            <line
-              key={i}
-              x1={(160 + Math.cos(a) * r1).toFixed(2)}
-              y1={(160 + Math.sin(a) * r1).toFixed(2)}
-              x2={(160 + Math.cos(a) * 146).toFixed(2)}
-              y2={(160 + Math.sin(a) * 146).toFixed(2)}
-              stroke="var(--ttl-deep-ink)"
-              strokeOpacity={long ? 0.7 : 0.3}
-              strokeWidth={long ? 1.6 : 1}
-            />
-          )
-        })}
-      </g>
-      <g className="ttl-dial-ring">
-        <circle cx="160" cy="160" r="112" fill="none" stroke="var(--ttl-deep-muted)" strokeOpacity="0.4" strokeDasharray="2 6" />
-        <circle cx="160" cy="48" r="5" fill="var(--ttl-gold)" />
-        <circle cx="272" cy="160" r="3" fill="var(--ttl-deep-ink)" />
-      </g>
-      <circle cx="160" cy="160" r="88" fill="none" stroke="var(--ttl-deep-muted)" strokeOpacity="0.3" />
-      <circle cx="160" cy="160" r="66" fill="var(--ttl-lilac)" />
-      <circle cx="160" cy="160" r="44" fill="var(--ttl-deep)" fillOpacity="0.12" />
-      <g transform="translate(136 134)" fill="none" stroke="var(--ttl-lilac-ink)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round">
-        <path d="M4 44h40M8 44V22l16-12 16 12v22M18 44V32h12v12" />
-        <circle cx="24" cy="22" r="3" fill="var(--ttl-gold)" stroke="none" />
-      </g>
-    </svg>
-  )
-}
-
-/* ------------------------------------------------------------------ resources */
 
 function ResourceArt({ art, i, uid }: { art: TtlResourceArt; i: number; uid: string }) {
   if (art === "dashboard")
@@ -2142,14 +2107,15 @@ export default function TealTreasuryLanding({
           return
         }
       }
-      const el = id === "features" ? root.querySelector<HTMLElement>('[data-feat="' + beat + '"]') :
-        id === "top" || id === "" ? root : (root.querySelector('[data-sec="' + id + '"]') as HTMLElement | null)
+      if (id === "features") setFeat(Math.min(beat, Math.max(0, featItems.length - 1)))
+      const section = id === "architecture-previews" ? "previews" : id
+      const el = id === "top" || id === "" ? root : root.querySelector<HTMLElement>('[data-sec="' + section + '"]')
       if (!el) return
       e.preventDefault()
       el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" })
       if (id === "get-started") setCtaSignal((s) => s + 1)
     },
-    [corridorActive, reduced],
+    [corridorActive, reduced, featItems.length, mergeHeroAndConsole],
   )
 
   const handleStationSelect = React.useCallback(
@@ -2165,6 +2131,17 @@ export default function TealTreasuryLanding({
     },
     [reduced, mergeHeroAndConsole],
   )
+
+  React.useEffect(() => {
+    const number = Number(new URLSearchParams(window.location.search).get("brief"))
+    if (!Number.isInteger(number) || number < 1 || number > resItems.length) return
+    setCardIndex(number - 1)
+    const frame = requestAnimationFrame(() => {
+      if (!corridorCtrlRef.current?.scrollToStation("resources","auto"))
+        rootRef.current?.querySelector('[data-sec="resources"]')?.scrollIntoView()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [corridorActive, resItems.length])
 
   const handleStationFocusIn = React.useCallback(
     (e: React.FocusEvent<HTMLDivElement>) => {
@@ -2210,22 +2187,6 @@ export default function TealTreasuryLanding({
     return () => io.disconnect()
   }, [])
 
-  // in vertical mobile/fallback flow, visible feature block drives the stage
-  React.useEffect(() => {
-    if (corridorActive) return
-    const root = rootRef.current
-    if (!root || typeof IntersectionObserver === "undefined") return
-    const blocks = Array.from(root.querySelectorAll("[data-feat]")) as HTMLElement[]
-    const io = new IntersectionObserver(
-      (es) => {
-        for (const e of es) if (e.isIntersecting) setFeat(+(e.target as HTMLElement).dataset.feat!)
-      },
-      { rootMargin: "-45% 0px -45% 0px" },
-    )
-    blocks.forEach((b) => io.observe(b))
-    return () => io.disconnect()
-  }, [features, corridorActive])
-
   // Sub-animations inside Benefits/Pricing run on the compositor via [data-active="true"] CSS transitions.
   // Avoid triggering GSAP ScrollTrigger.refresh() on transitionend or internal pinned-panel DOM size shifts.
   useIso(() => {
@@ -2263,8 +2224,7 @@ export default function TealTreasuryLanding({
 
     if (wide && runwayRef.current && viewportRef.current && stageRef.current) {
       const stations = Array.from(stageRef.current.querySelectorAll("[data-station]")) as HTMLElement[]
-      const dialTicks = q(".ttl-dial-ticks")
-      const dialRing = q(".ttl-dial-ring")
+      const stack = one(".iq-stack") as HTMLElement | null
       ctrl = buildCorridorMasterTimeline({
         gsap,
         ScrollTrigger,
@@ -2277,8 +2237,7 @@ export default function TealTreasuryLanding({
         onJourneyStep: setJourneyStep,
         onFeatureBeatChange: (beat) => setFeat((prev) => (prev === beat ? prev : beat)),
         onDialProgress: (p) => {
-          if (dialTicks.length) gsap.set(dialTicks, { rotation: 140 * p, svgOrigin: "160 160" })
-          if (dialRing.length) gsap.set(dialRing, { rotation: -220 * p, svgOrigin: "160 160" })
+          stack?.style.setProperty("--spread", Math.round(8 * Math.sin(Math.PI * p)) + "px")
         },
       })
       corridorCtrlRef.current = ctrl
@@ -2383,6 +2342,7 @@ export default function TealTreasuryLanding({
               {/* 01 hero entry (or unified editorial + console stage when mergeHeroAndConsole=true) */}
               {mergeHeroAndConsole ? (
                 <section className="ttl-hero ttl-hero--merged ttl-corridor-station" data-sec="dashboard" data-station="hero-entry">
+                  <div className="iq-mesh" aria-hidden="true"/>
                   <div className="ttl-station-inner ttl-hero-inner ttl-hero-inner--merged">
                     <div className="ttl-wrap ttl-merged-stage">
                       <header className="ttl-merged-masthead">
@@ -2418,10 +2378,10 @@ export default function TealTreasuryLanding({
                         </div>
 
                         <div className="ttl-merged-actions ttl-hero-fade">
-                          <a className="ttl-btn ttl-btn-sm ttl-btn-lilac" href={(h?.secondary ?? { href: "#architecture-previews" }).href ?? "#"} onClick={go((h?.secondary ?? { href: "#architecture-previews" }).href)}>
+                          <a className="ttl-btn ttl-btn-sm ttl-btn-dark" href={(h?.secondary ?? { href: "#architecture-previews" }).href ?? "#"} onClick={go((h?.secondary ?? { href: "#architecture-previews" }).href)}>
                             {(h?.secondary ?? { label: "Interactive Demo" }).label}
                           </a>
-                          <a className="ttl-btn ttl-btn-sm ttl-btn-dark" href={(h?.primary ?? { href: "#get-started" }).href ?? "#"} onClick={go((h?.primary ?? { href: "#get-started" }).href)}>
+                          <a className="ttl-btn ttl-btn-sm ttl-btn-glass iq-secondary" href={(h?.primary ?? { href: "#get-started" }).href ?? "#"} onClick={go((h?.primary ?? { href: "#get-started" }).href)}>
                             {(h?.primary ?? { label: "Request pilot" }).label}
                           </a>
                           <button type="button" className="ttl-walk-cue ttl-walk-cue--inline" onClick={() => handleStationSelect("benefits")}>
@@ -2527,8 +2487,8 @@ export default function TealTreasuryLanding({
                         </p>
                         {stats.length ? (
                           <div className="ttl-stats">
-                            {stats.map((s) => (
-                              <StatTile key={s.label} s={s} reduced={reduced} active={corridorActive ? activeStation === "benefits" : undefined} />
+                            {stats.map((s,i) => (
+                              <StatTile index={i} key={s.label} s={s} reduced={reduced} active={corridorActive ? activeStation === "benefits" : undefined} />
                             ))}
                           </div>
                         ) : null}
@@ -2538,7 +2498,7 @@ export default function TealTreasuryLanding({
                 </section>
               ) : null}
 
-              {benefits && <RecoveryJourney step={journeyStep} reduced={reduced} pinned={corridorActive}
+              {benefits && <RecoveryJourney step={journeyStep} pinned={corridorActive}
                 select={i=>{setJourneyStep(i);corridorCtrlRef.current?.scrollToStation("journey","auto",i)}} />}
 
               {/* 04 core pillars */}
@@ -2583,14 +2543,10 @@ export default function TealTreasuryLanding({
                                   button?.click()
                                 }}
                                 onClick={() => {
+                                  setFeat(i)
                                   if (corridorActive) {
                                     // Jump directly so a 1-to-3 click never activates the middle demo.
-                                    setFeat(i)
                                     corridorCtrlRef.current?.scrollToStation("pillars", "auto", i)
-                                  } else {
-                                    document.getElementById(uid + "-pillar-" + i)?.scrollIntoView({
-                                      behavior: reduced ? "instant" : "smooth", block: "start",
-                                    })
                                   }
                                 }}>
                                 <b>{String(i + 1).padStart(2, "0")}</b>
@@ -2600,7 +2556,7 @@ export default function TealTreasuryLanding({
                           </div>
                           <div className="ttl-feat-panels">
                             {featItems.map((f, i) => (
-                              <article key={f.title} id={uid + "-pillar-" + i} className="ttl-feat" data-feat={i} data-on={feat === i || undefined} aria-hidden={corridorActive && feat !== i ? true : undefined}>
+                              <article key={f.title} id={uid + "-pillar-" + i} className="ttl-feat" data-feat={i} data-on={feat === i || undefined} inert={feat !== i} aria-hidden={feat !== i || undefined}>
                                 <div className="ttl-feat-inline">
                                   {!corridorActive && <Scene i={i} active={feat === i} reduced={reduced} accounts={accounts} colors={colors} />}
                                 </div>
@@ -2655,10 +2611,7 @@ export default function TealTreasuryLanding({
               {/* 08 faq */}
               {faq ? <Faq f={faq} stationActive={corridorActive ? activeStation === "faq" : undefined} /> : null}
 
-              {/* 09 cta */}
-              {cta ? <Cta c={cta} brand={brand} onGetStarted={onGetStarted} openSignal={ctaSignal} reduced={reduced} go={go} stationActive={corridorActive ? activeStation === "cta" : undefined} /> : null}
-
-              {/* 10 operating dial */}
+              {/* Architecture layers */}
               {operating ? (
                 <section className="ttl-sec ttl-op-sec ttl-corridor-station" data-sec="operating" data-station="operating">
                   <div className="ttl-station-inner">
@@ -2675,7 +2628,7 @@ export default function TealTreasuryLanding({
                           </a>
                         </div>
                         <div className="ttl-op-art">
-                          <Dial />
+                          <ArchitectureStack />
                         </div>
                       </div>
                     </div>
@@ -2761,11 +2714,15 @@ export default function TealTreasuryLanding({
                         })}
                         </div>
                         <span className="ttl-sr-only" aria-live="polite">{resItems[cardIndex]?.title}</span>
+                        <BriefLink key={cardIndex} index={cardIndex}/>
                       </div>
                     </div>
                   </div>
                 </section>
               ) : null}
+
+              {/* Final invitation */}
+              {cta ? <Cta c={cta} brand={brand} onGetStarted={onGetStarted} openSignal={ctaSignal} reduced={reduced} go={go} stationActive={corridorActive ? activeStation === "cta" : undefined} /> : null}
 
               {/* 12 footer */}
               {footer ? (
@@ -2788,6 +2745,7 @@ export default function TealTreasuryLanding({
                           </div>
                         ))}
                       </div>
+                      <div className="iq-wordmark"><span aria-hidden="true">{brand}</span><a href="#top" onClick={go("#top")}>Back to top</a></div>
                       <div className="ttl-foot-bar">
                         <div className="ttl-foot-legal-links">
                           <button type="button" onClick={() => setBriefModal(LEGAL_BRIEFS.terms)}>Terms</button>
@@ -2833,7 +2791,7 @@ export default function TealTreasuryLanding({
                               modal: {
                                 eyebrow: "Interactive Walkthrough",
                                 title: "Jump Into RecoverIQ Live Modules",
-                                body: "Step through the Recovery Console, Core Pillars, Threshold Simulator, or open the authenticated Staff Portal.",
+                                body: "Step through the Recovery Console, Core Pillars, Recovery Simulator, or open the authenticated Staff Portal.",
                                 points: [
                                   "Scroll or use the Waypoint Rail on the right to jump between any module",
                                   "Open Staff Login or Borrower Pay Demo from the header or Hero actions",
@@ -2850,11 +2808,6 @@ export default function TealTreasuryLanding({
                         </div>
                       </div>
                       <p className="ttl-legal">{footer.legal ?? brand + " is a made-up company and this page is a template. Nothing here is an offer of banking, investment or insurance products. Deposit insurance figures are illustrative; FDIC coverage applies only to deposits held at insured banks, up to the standard limit per depositor, per bank, per ownership category."}</p>
-                    </div>
-                    <div className="ttl-bigmark" aria-hidden="true">
-                      {brand.split("").map((ch, i) => (
-                        <span key={i}>{ch === " " ? "\u00a0" : ch}</span>
-                      ))}
                     </div>
                   </div>
                 </footer>
@@ -2917,7 +2870,7 @@ export default function TealTreasuryLanding({
   )
 }
 
-function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active?: boolean }) {
+function StatTile({ index, s, reduced, active }: { index:number; s: TtlStat; reduced: boolean; active?: boolean }) {
   const ref = React.useRef(null as HTMLDivElement | null)
   const seen = useSeen(ref)
   const [latched, setLatched] = React.useState(false)
@@ -2929,6 +2882,11 @@ function StatTile({ s, reduced, active }: { s: TtlStat; reduced: boolean; active
   return (
     <div className="ttl-stat" ref={ref}>
       <span className="ttl-stat-rule" aria-hidden="true" />
+      <svg className="iq-mini" viewBox="0 0 144 42" aria-hidden="true">
+        {index===0 ? [6,21,36].map(y=><g key={y}><path d={"M6 "+y+" C70 "+y+" 66 21 130 21"} stroke="currentColor" fill="none"/><circle cx="6" cy={y} r="4"/><circle cx="130" cy="21" r="7"/></g>)
+        : index===1 ? Array.from({length:68},(_,i)=><circle key={i} cx={6+i%17*8} cy={7+Math.floor(i/17)*9} r="2.8" opacity={i%3===1?.45:1}/>)
+        : [0,1,2,3].map(i=><g key={i} transform={"translate("+i*36+",0)"}><rect x="1" y="3" width="30" height="36" rx="6" opacity=".12"/><circle cx="16" cy="15" r="5"/><path d="M7 31q9 -18 18 0"/></g>)}
+      </svg>
       <b aria-label={formatStat(s, s.value)}>{formatStat(s, s.decimals ? v : Math.round(v))}</b>
       <span>{s.label}</span>
     </div>

@@ -1,27 +1,34 @@
 import * as React from "react"
 import { PORTAL_TARGETS } from "../config/portalTarget"
 
-export function computeSimulatedRisk(dpd: number, missedEmis: number, threshold = 60) {
+import "./case-explorer.css"
+
+export const sampleAccounts = [
+  { name: "Early", days: 24, missed: 1 },
+  { name: "Overdue", days: 60, missed: 2 },
+  { name: "High risk", days: 96, missed: 4 },
+] as const
+
+export function computeSimulatedRisk(dpd: number, missedEmis: number) {
   const clampedDpd = Math.min(180, Math.max(1, dpd))
   const clampedEmis = Math.min(8, Math.max(0, missedEmis))
   const risk = Math.min(99, Math.max(5, Math.round(clampedDpd * 0.45 + clampedEmis * 12)))
   const isDefault = clampedEmis >= 3
-  const channel: "field" | "digital" = risk >= threshold ? "field" : "digital"
+  const channel: "field" | "digital" = risk >= fieldCutoff ? "field" : "digital"
   const band: "high" | "medium" | "low" = risk >= 70 ? "high" : risk >= 45 ? "medium" : "low"
   return { risk, isDefault, channel, band, dpd: clampedDpd, missedEmis: clampedEmis }
 }
 
-// Stable identities keep each dot on the same simulated loan while the policy changes.
+const fieldCutoff = 60
 const sampleScores = Array.from({length:203},(_,i)=>
   computeSimulatedRisk(1+(i*37)%135,(i*7)%5).risk)
 
 export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: { portalUrl?: string }) {
   const [dpd, setDpd] = React.useState(24)
   const [missedEmis, setMissedEmis] = React.useState(1)
-  const [threshold,setThreshold] = React.useState(60)
-  const metrics = computeSimulatedRisk(dpd, missedEmis, threshold)
+  const metrics = computeSimulatedRisk(dpd, missedEmis)
   const scores = [metrics.risk, ...sampleScores]
-  const digital = scores.filter(score=>score<threshold).length
+  const digital = scores.filter(score=>score<fieldCutoff).length
   const visits = scores.length - digital
   const share = Math.round(100*digital/scores.length)
 
@@ -31,9 +38,9 @@ export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: {
     <section className="ttl-sim" aria-labelledby="relay-meter-title">
       <div className="ttl-sim-controls">
         <div className="ttl-label">Routing policy · Interactive demo</div>
-        <h2 id="relay-meter-title">Threshold <em>Simulator</em></h2>
+        <h2 id="relay-meter-title">Recovery <em>Simulator</em></h2>
         <div className="ttl-sim-presets" aria-label="Sample cases">
-          {([["Early", 24, 1], ["Overdue", 60, 2], ["High risk", 96, 4]] as const).map(([name, days, count]) => (
+          {sampleAccounts.map(({name, days, missed: count}) => (
             <button type="button" key={name} aria-pressed={dpd === days && missedEmis === count}
               onClick={() => { setDpd(days); setMissedEmis(count) }}>{name}</button>
           ))}
@@ -46,10 +53,6 @@ export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: {
           <input className="ttl-range" style={track(missedEmis / 6 * 100)} aria-label="Missed EMIs"
             type="range" min={0} max={6} value={missedEmis} onChange={e => setMissedEmis(+e.target.value)} />
         </label>
-        <label>Field threshold <b>{threshold} / 100</b>
-          <input className="ttl-range" type="range" aria-label="Field threshold" min="10" max="95"
-            style={track((threshold-10)/85*100)} value={threshold} onChange={e=>setThreshold(+e.target.value)} />
-        </label>
       </div>
       <div className="ttl-sim-output" aria-live="polite" data-field={field}>
         <div className="ttl-gauge">
@@ -60,15 +63,15 @@ export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: {
             </g>
             {Array.from({length: 51}, (_, i) => (
               <path key={i} transform={"rotate(" + (i * 4.8 - 120) + " 120 117)"}
-                d={i === Math.round(threshold/2) ? "M120 7v30" : i % 5 ? "M120 34v4" : "M120 33v9"}
-                stroke={i === Math.round(threshold/2) ? "#fff" : "#ffffff66"} strokeWidth={i === Math.round(threshold/2) ? 2 : 1} />
+                d={i % 5 ? "M120 34v4" : "M120 33v9"}
+                stroke="#ffffff66" strokeWidth={1} />
             ))}
             <text x="120" y="90">RISK SCORE</text>
             <text className="ttl-score" x="120" y="141">{metrics.risk}</text>
             <text x="120" y="163">{metrics.band.toUpperCase()} RISK</text>
           </svg>
           <span className="ttl-sr-only">Risk score {metrics.risk} of 100, {metrics.band} risk</span>
-          {metrics.risk === 99 ? "Score capped at 99" : metrics.risk === 5 ? "Minimum score · 5" : "Field threshold " + threshold + " / 100"}
+          {metrics.risk === 99 ? "Score capped at 99" : metrics.risk === 5 ? "Minimum score · 5" : null}
         </div>
         <div className="ttl-sim-route">
           <small>Recommended channel</small>
@@ -82,8 +85,8 @@ export function EscalationMeterSection({ portalUrl = PORTAL_TARGETS.baseUrl }: {
           <div><b>Digital {digital} / {share}%</b><b>Field {visits} / {100-share}%</b></div>
           <svg viewBox="0 0 504 82" aria-hidden="true">
             {scores.map((score,i)=>{
-              const gold = score>=threshold
-              return <circle key={i} r="3.75" fill={gold?"#f0cc79":"#66d6bc"}
+              const gold = score>=fieldCutoff
+              return <circle key={i} r="3.75" stroke={i===0?"white":"none"} strokeWidth="2" fill={gold?"#f0cc79":"#66d6bc"}
                 style={{transform:"translate("+((gold?264:6)+(i%26)*9.35)+"px,"+(6+Math.floor(i/26)*10)+"px)"}}/>
             })}
           </svg>
